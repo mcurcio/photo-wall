@@ -17,6 +17,7 @@ from central.frame_setup.model import (
     Kind,
     LookSeen,
     Match,
+    SettingsSeen,
     StateSeen,
     reach_said,
 )
@@ -28,11 +29,11 @@ from contracts.room_light import RoomLightId
 DARK_SUN: Final = -4.0                  # the sun this far under the horizon no longer lights the picture
 
 # to-do; done; unsure: could not be told, the standard is used; patchy: the TV can't show what the tool needs;
-# skipped: not judged for that reason; drifts: the TV dims by itself; unfinished: begun, no card matched since;
-# again-light: made before Brightness changed; again-tv: before the TV changed; again-lamp: before a lamp, the
-# card or the seat changed; off: seen, and to be corrected; guess: daylight nobody matched.
-Standing = Literal["to-do", "done", "unsure", "patchy", "skipped", "drifts", "unfinished", "again-light", "again-tv",
-                   "again-lamp", "off", "guess"]
+# skipped: not judged for that reason; drifts: the TV dims by itself; again-light:
+# matched before the TV's own light or signal may have changed (Brightness begun and stopped, too); again-tv: before the TV changed; look-again:
+# looked at before the TV changed; again-lamp: before a lamp, the card or the seat changed; off: seen, and to be corrected; guess: daylight nobody matched.
+Standing = Literal["to-do", "done", "unsure", "patchy", "skipped", "drifts", "again-light", "again-tv",
+                   "look-again", "again-lamp", "off", "guess"]
 SETTLED: Final[frozenset[Standing]] = frozenset({"done", "unsure", "patchy", "skipped", "drifts"})
 
 
@@ -153,7 +154,7 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
         if match is None:
             return ToolStands("to-do")
         if of_the_tv and match.display_state < turned:
-            return ToolStands("again-tv", match.at)
+            return ToolStands("look-again", match.at)
         answer = match.seen.answer if isinstance(match.seen, (LookSeen, GreysSeen)) else ""
         return ToolStands(words.get(answer, "done"), match.at)
 
@@ -163,10 +164,14 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
     if black.state == "done" and newest is not None and isinstance(newest.seen, BlackSeen) and newest.seen.first is None:
         black = ToolStands("unsure", newest.at)
     greys = look(Kind.GREYS, {**unsure, "some": "off", "untrue": "skipped"})
-    if known.untrue and greys.state in ("to-do", "off"):
+    if known.untrue:                        # the band's word counts too, and the newest: patterns can't be read
         greys = ToolStands("skipped", greys.at)
+    elif greys.state == "skipped":
+        greys = ToolStands("to-do", greys.at)
+    whole = [match.at for match in house.matches if isinstance(match.seen, SettingsSeen) and not match.seen.part]
+    settings = ToolStands("done", whole[-1]) if whole else ToolStands("to-do")
     stands = {
-        ToolId.TV_SETTINGS: look(Kind.SETTINGS, {}, of_the_tv=False), ToolId.BLACK: black,
+        ToolId.TV_SETTINGS: settings, ToolId.BLACK: black,
         ToolId.GREY_BAND: look(Kind.PLAINEST, {**unsure, "differ": "patchy"}),
         ToolId.HOLDS: look(Kind.STEADY, {**unsure, "no": "drifts"}), ToolId.GREYS: greys,
         ToolId.BRIGHTNESS: _brightness(known), ToolId.ROOM: _room(known), ToolId.LAMPS: _lamps(known),
@@ -190,11 +195,9 @@ def _brightness(known: Facts) -> ToolStands:
     matched = [match.at for match in known.house.matches if match.kind in (Kind.ROOM, Kind.ANCHOR)
                and isinstance(match.seen, CardSeen) and match.seen.cards]
     at = matched[-1] if matched else None
-    if known.worked is not None and known.state.reason == "light" and not known.state.matched:
-        return ToolStands("unfinished", at)
     if at is None:
         return ToolStands("to-do")
-    return ToolStands(_late(known) or ("done" if known.state.matched else "again-tv"), at)
+    return ToolStands(_late(known) or ("done" if known.state.matched else "again-light" if known.state.reason == "light" else "again-tv"), at)
 
 
 def _room(known: Facts) -> ToolStands:
@@ -216,10 +219,10 @@ def _lamps(known: Facts) -> ToolStands:
 
 
 def first_due(path: Sequence[ToolId], known: Facts) -> ToolId | None:
-    """The first tool on `path` still to do: one that can be used now, else the first; None: all settled."""
+    """The first tool on `path` still to do, also when it has to wait for the dark: what follows builds on it.
+    None: all settled."""
     stands = standings(known)
-    due = [tool for tool in path if not stands[tool].settled]
-    return next((tool for tool in due if lacks(tool, known.house) is None), due[0] if due else None)
+    return next((tool for tool in path if not stands[tool].settled), None)
 
 
 def better_first(tool: ToolId, known: Facts) -> ToolId | None:

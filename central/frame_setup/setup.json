@@ -1,19 +1,19 @@
 {
   "number": 1,
   "tools": {
-    "tv-settings": {"name": "The TV's settings", "about": "A checklist for the remote"},
-    "black": {"name": "Black", "about": "Can you see the darkest squares?"},
-    "grey-band": {"name": "The grey band", "about": "Is it one even grey?"},
-    "holds": {"name": "Does it hold?", "about": "Does the TV change its own light?"},
-    "brightness": {"name": "Brightness, against paper", "about": "The remote first, then the phone"},
-    "greys": {"name": "Greys", "about": "Four areas, corrected only if boxes show"},
+    "tv-settings": {"name": "The TV's settings", "about": "A checklist for the remote", "done": "The TV's settings are done."},
+    "black": {"name": "Black", "about": "Can you see the darkest squares?", "done": "Black is set."},
+    "grey-band": {"name": "The grey band", "about": "Is it one even grey?", "done": "The grey band is even."},
+    "holds": {"name": "Does it hold?", "about": "Does the TV change its own light?", "done": "The TV keeps its light steady."},
+    "brightness": {"name": "Brightness, against paper", "about": "The remote first, then the phone", "done": "Brightness is set, and white on the screen matches paper."},
+    "greys": {"name": "Greys", "about": "Four areas, corrected only if boxes show", "done": "The greys are right."},
     "room": {"name": "Tonight's room", "about": "One card match with your lamps as they are"},
     "lamps": {"name": "Each lamp", "about": "One lamp at a time, after dark"},
     "daylight": {"name": "Daylight", "about": "By day, a few minutes"},
-    "shadows": {"name": "Shadows", "about": "Lighter or darker, on your photo"},
-    "difference": {"name": "See the difference", "about": "Before and after, on your photo"},
-    "seat": {"name": "Look from your seat", "about": "Reflections, uneven light, angle"},
-    "whites": {"name": "The brightest steps", "about": "Is bright detail lost?"},
+    "shadows": {"name": "Shadows", "about": "Lighter or darker, on your photo", "done": "The shadows are kept."},
+    "difference": {"name": "See the difference", "about": "Before and after, on your photo", "done": "Kept: your photos stay as you left them."},
+    "seat": {"name": "Look from your seat", "about": "Reflections, uneven light, angle", "done": "Nothing stands out from your seat."},
+    "whites": {"name": "The brightest steps", "about": "Is bright detail lost?", "done": "The TV shows its brightest steps."},
     "changed": {"name": "Something changed", "about": "The TV, its input, a lamp, the card or your seat"}
   },
   "steps": {
@@ -646,7 +646,7 @@
         "fades": "It fades or changes",
         "cant-tell": "Can't tell"
       },
-      "hints": {"uneven": "That's the TV's own light behind the picture. Lower Brightness makes it easier to miss."},
+      "hints": {"uneven": "That's the TV's own light behind the picture. Lowering {tv.brightness} makes it easier to miss."},
       "right": {"caption": "Right: the same from the side"},
       "wrong": [
         {
@@ -693,6 +693,24 @@
       ],
       "buttons": {}
     }
+  },
+  "endings": {
+    "done": "Kept.",
+    "unsure": "That's fine. Photo Wall keeps its standard setting, and you can look again any time.",
+    "patchy": "This TV draws fine patterns its own way. That's fine: Photo Wall works the greys out from your lamps instead.",
+    "drifts": "This TV changes its own light. Your matches count all the same, and are marked “may drift”.",
+    "matches": "Your room matches.",
+    "off": "The room and its lamps do not add up yet. Match the lamps you use most again, at tonight's level.",
+    "sample": "Kept as a daylight sample.",
+    "greys-off": "The lamps do not add up: the greys need another look, about two minutes. Your matches are kept.",
+    "white-clips": "The brightest steps merge into white. Turn the TV's Contrast down a little, then tell Photo Wall that the TV changed.",
+    "fades": "The picture fades from there. No setting changes that: turn or tilt the Frame towards where people sit.",
+    "fine-tune": "Kept. Matching each lamp, and daylight, makes the picture follow the room.",
+    "changed-tv": "Noted. Look at Black, the grey band and Does it hold again, then match the card once. Your lamps stay matched.",
+    "changed-lamp": "Noted. Match that lamp again, then tonight's room.",
+    "changed-seat": "Noted. Match tonight's room again.",
+    "stopped": "Stopped. What you matched is kept.",
+    "first-evening": "The first evening is done."
   },
   "checklist": [
     {

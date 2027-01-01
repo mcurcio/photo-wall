@@ -826,7 +826,7 @@ Each Pi keeps the picture of its displays and shows it by itself ([0060](decisio
 
 After a **Copy to other Frames**, "Not on every Frame yet" names each Frame whose Node does not have the copy (`GET /v1/operator/pictures/unreached`), with the same meanings as [Night off's](#night-off-and-the-week). **After taking Central back to an older release, restart the Pis**, or a picture changed in the console does not show.
 
-### Set up a Frame by eye (0048, 0065)
+### Set up a Frame by eye (0048, 0066)
 
 **What you need:** the TV's remote, a phone with the console open, plain white paper with foil or dark card to fold inside it, and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
 
@@ -834,7 +834,7 @@ After a **Copy to other Frames**, "Not on every Frame yet" names each Frame whos
 2. **Each lamp**, after dark, that evening or another: three cards hang once, then each lamp is matched alone. Stop whenever you like; each lamp is kept as it ends.
 3. **Daylight**, once by day: one match. Until then daytime is a guess that leans dull.
 
-Any tool opens at any time, in any order ([0065](decisions/0065-setup-as-a-toolbox.md)). After a change with the remote that no tool asked for, open **Something changed**: Photo Wall can't see the remote.
+Any tool opens at any time, in any order ([0066](decisions/0066-setup-as-a-toolbox.md)). After a change with the remote that no tool asked for, open **Something changed**: Photo Wall can't see the remote.
 
 Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. The values follow from all of them, so do not correct a value in the database: withdraw the match or make it again. Each row says which tool, which Central and which setup file it was made with.
 
@@ -844,7 +844,7 @@ Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. T
 |---|---|---|
 | Does it hold?: "The TV changes its own light. Your matches count, and may drift." | The TV dims dark pictures (an energy saver, a local dimming mode) | Nothing, or switch that off and open the tool again |
 | The grey band: "Patchy. Photo Wall does without it." | The TV scales or sharpens the picture | Nothing, or set the picture size to the whole picture and sharpness to 0, then look again. Greys comes from the lamps meanwhile |
-| "Made before you changed Brightness" or "before the TV changed" | The matches belong to another setting of the TV; they stay in use | One card match: **Tonight's room** |
+| "The TV's light or signal may have changed since" or "Made before the TV changed" | The matches belong to another setting of the TV; they stay in use | One card match: **Tonight's room** |
 | "The lamps do not add up" | The lamps matched one by one do not make the lamps together | Do **Greys**, then **Tonight's room** again; no value was changed |
 | "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this one** |
 | A tool says "After dark" | Lamps can't be told from daylight | Come back after dark |
@@ -857,7 +857,7 @@ The toolbox was tried with a pretend Frame only. On a real display: NOT RUN.
 
 **What you need:** a spare Pi 5 enrolled as a Node, with a Camera Module 3 on a tripod facing the Frame (the whole screen and a grey card beside it in view), the camera stack installed on it (`python3-picamera2`; the image does not carry it yet), and, for Exact colour, a colorimeter with ArgyllCMS `spotread`. Room lights are switched through Home Assistant and the Galleria integration, which must be loaded.
 
-1. Open the Frame's **Picture** tab. **Measure with the meter** appears once the meter has sent a picture in the last 90 s; without one, [set the Frame up by eye](#set-up-a-frame-by-eye-0048-0065).
+1. Open the Frame's **Picture** tab. **Measure with the meter** appears once the meter has sent a picture in the last 90 s; without one, [set the Frame up by eye](#set-up-a-frame-by-eye-0048-0066).
 2. Tap the grey card's cells on the meter's picture, then **Start measuring**. Keep out of the camera's view. The steps show as they go; **Stop** ends the run and Galleria puts every lamp back as it was.
 3. When the steps end, set **Shadows** on the grey ramp, look at the photos, then **Done** (keeps everything) or **Revert** (keeps the house's lamp and daylight facts, drops the display's changes).
 

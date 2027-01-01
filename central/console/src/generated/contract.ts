@@ -238,6 +238,12 @@ export interface DrawnView {
   players: PlayerDrawnView[];
 }
 
+export interface EndedView {
+  how: string;
+  next: ToolId | null;
+  words: string;
+}
+
 export type EntityId = string;
 
 export interface EverydayDefaults {
@@ -1109,13 +1115,13 @@ export interface SetupToolView {
   lacks: ("dark" | "day") | null;
   name: string;
   of: number | null;
-  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "unfinished" | "again-light" | "again-tv" | "again-lamp" | "off" | "guess";
+  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
   tool: ToolId;
 }
 
 export interface SetupView {
   display_name: string | null;
-  ended?: string | null;
+  ended?: EndedView | null;
   first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;

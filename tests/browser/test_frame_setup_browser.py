@@ -1,4 +1,4 @@
-"""Setting a Frame up, on Overview: the toolbox, end to end (decisions 0048, 0065).
+"""Setting a Frame up, on Overview: the toolbox, end to end (decisions 0048, 0066).
 
 The real console and the real Central, with the picture tab's `FakePi`, which presents each drawing
 Central sends. So a button works only once Central's own answer says the Frame shows the step.

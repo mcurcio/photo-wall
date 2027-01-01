@@ -24,12 +24,12 @@ from central.frame_setup.model import (
     StateSeen,
 )
 from central.frame_setup.setup_file import built_in
-from central.frame_setup.tools import FIRST_EVENING, STEPS, TOOLS, Ask, ToolId
+from central.frame_setup.tools import ENDINGS, FIRST_EVENING, STEPS, TOOLS, Ask, ToolId
 from central.frame_setup.work_out import MODELLED, light_at_card, work_out
 from contracts.drawing import drive_at, lit, valid_drawing
 from contracts.frame_lighting import AT_FULL, FrameLighting, Paper, WashLight
 from contracts.light_physics import close_share, luminance
-from contracts.node_picture import DisplayLight
+from contracts.node_picture import KELVIN_MIN, NEUTRAL_SOFTWARE, DisplayLight, SoftwarePicture
 
 WARM, NEUTRAL, DAY = (1.7, .87, .25), (1.0, 1.0, 1.0), (.95, 1.0, 1.15)
 SCREEN = Screen(3840, 2160, (400, 0, 3040, 2160), 0.25)
@@ -64,6 +64,7 @@ class World:
     matches: list[Match] = field(default_factory=list)
     now: float = 1000.0
     signal: str = "auto"
+    software: SoftwarePicture = NEUTRAL_SOFTWARE
     hand: dict[str, float] = field(default_factory=dict)
     presses: int = 0
     asks: list[Ask] = field(default_factory=list)
@@ -75,7 +76,7 @@ class World:
         lights["room"] = HouseLight("room", "Room", False, False, True, False, True, 1.0, NEUTRAL, "room")
         lights["daylight"] = HouseLight("daylight", "Daylight", False, False, False, True, self.day > 0, 200.0, DAY, MODELLED)
         return House(now=self.now, sun=self.sun, screen=SCREEN, display=DisplayLight(900.0, .0008),
-                     signal_range=self.signal, correction=None, lights=lights, matches=tuple(self.matches),
+                     signal_range=self.signal, correction=None, software=self.software, lights=lights, matches=tuple(self.matches),
                      lighting=FrameLighting(mat_depth_mm=0, paper=Paper(whiteness=.9, ink_density=2), lights=(
                          WashLight(light="room", lux=900, reference=AT_FULL),)))
 
@@ -98,6 +99,7 @@ class World:
 
 class Person:
     """Answers each ask from what the World shows."""
+    changed_tv = "yes"
 
     def __init__(self, world: World):
         self.world = world
@@ -111,7 +113,7 @@ class Person:
         return self.world.shown(drive_at(drawing, beside, box[1] + box[3] // 2))
 
     def answer(self, sitting) -> Answer:
-        world, ask = self.world, sitting.ask
+        world, ask, sent = self.world, sitting.ask, sitting.signal_range or self.world.signal
         on = self.levels if sitting.lamps is None else {key: sitting.lamps.get(key, 0.0) for key in world.lamps}
         card = world.on_card(sitting.card, on)
         if ask is Ask.FIRST:
@@ -119,15 +121,15 @@ class Person:
         if ask in (Ask.SETTINGS, Ask.BAND_FIX, Ask.HOLDS_FIX):
             return Answer(choice="next", lines={"sharpness": "done"} if ask is Ask.SETTINGS else {})
         if ask is Ask.TV_CHANGED:
-            return Answer(choice="yes")
+            return Answer(choice=self.changed_tv)
         if ask is Ask.PHOTO:
             return Answer(choice="done")
         if ask is Ask.BAND:
             return Answer(choice="even" if world.fine > .95 else "patchy")
         if ask is Ask.BLACK_STILL:
-            return Answer(choice="grey" if world.greyed and world.signal == "limited" else "yes")
+            return Answer(choice="grey" if world.greyed and sent == "limited" else "yes")
         if ask is Ask.BLACK:
-            return Answer(choice="square", square=18 if world.range_wrong and world.signal == "full" else 3)
+            return Answer(choice="square", square=18 if world.range_wrong and sent == "full" else 3)
         if ask is Ask.GREYS:
             known = facts(world.house()).state.curve
             return Answer(choice="none" if all(abs(known.light(world.curve.drive(v)) / v - 1) < .05 for v in (.05, .25)) else "lighter")
@@ -231,6 +233,7 @@ def run(world: World, tool: ToolId, person: Person | None = None, until=lambda s
         for key in world.lamps:
             world.lamps[key].level = (person.levels if sitting.lamps is None else sitting.lamps).get(key, 0.0)
         outcome = flow.answered(sitting, person.answer(sitting), world.house())
+        assert outcome.ended is None or outcome.ended in ENDINGS
         apply(world, outcome)
         world.now += 2
         world.presses += 1
@@ -334,7 +337,7 @@ def test_brightness_stopped_half_way_keeps_the_old_values_and_says_so():
     before = worked(world).display
     run(world, ToolId.BRIGHTNESS, until=lambda sitting: sitting.ask is Ask.PAD)
     assert worked(world).display == before
-    assert states(world)[ToolId.BRIGHTNESS] == "unfinished" and states(world)[ToolId.ROOM] == "again-light"
+    assert states(world)[ToolId.BRIGHTNESS] == "again-light" and states(world)[ToolId.ROOM] == "again-light"
     opened = len([m for m in world.matches if m.kind is Kind.STATE])
     run(world, ToolId.BRIGHTNESS, until=lambda sitting: sitting.ask is Ask.PAD)
     assert len([m for m in world.matches if m.kind is Kind.STATE]) == opened, "the same unfinished state goes on"
@@ -380,8 +383,8 @@ def test_a_change_of_picture_mode_asks_the_tvs_looks_again_and_one_match():
     world.m *= .5
     assert run(world, ToolId.CHANGED).ended == "changed-tv"
     now = states(world)
-    assert {now[tool] for tool in (ToolId.BLACK, ToolId.GREY_BAND, ToolId.HOLDS, ToolId.BRIGHTNESS, ToolId.ROOM, ToolId.LAMPS)
-            } == {"again-tv"}
+    assert {now[tool] for tool in (ToolId.BLACK, ToolId.GREY_BAND, ToolId.HOLDS)} == {"look-again"}
+    assert {now[tool] for tool in (ToolId.BRIGHTNESS, ToolId.ROOM, ToolId.LAMPS)} == {"again-tv"}
     for tool in (ToolId.BLACK, ToolId.GREY_BAND, ToolId.HOLDS, ToolId.BRIGHTNESS):
         run(world, tool, AtTheRemote(world))
     now = states(world)
@@ -712,3 +715,129 @@ def test_a_card_darker_than_the_screens_own_black_ends_the_pad():
         sitting = flow.answered(sitting, Answer(choice="dimmer"), world.house()).sitting
     else:
         raise AssertionError("the pad never ends")
+
+
+# ---- What a review found ----
+
+def test_a_band_still_patchy_has_the_lamps_find_the_displays_curve():
+    world = replace(family_room(), fine=.7, curve=GreyCurve(2.9, 0.0))
+    first_evening(world)
+    assert states(world)[ToolId.GREYS] == "skipped"
+    outcome = run(world, ToolId.LAMPS)
+    assert outcome.ended == "matches" and worked(world).state.curve.power == pytest.approx(2.9, abs=.15)
+    # The band shown evenly later takes that word back: the greys can be read.
+    world.fine = 1.0
+    run(world, ToolId.GREY_BAND)
+    assert states(world)[ToolId.GREYS] == "to-do"
+
+
+def test_a_signal_is_only_tried_until_black_is_kept():
+    world = replace(family_room(), signal="limited")
+    run(world, ToolId.ROOM)
+    kept = len(world.matches)
+    outcome = run(world, ToolId.BLACK, until=lambda sitting: sitting.ask is Ask.BLACK)
+    assert outcome.sitting.signal_range == "full" and world.signal == "limited" and len(world.matches) == kept
+    run(world, ToolId.BLACK)
+    assert world.signal == "full" and states(world)[ToolId.BRIGHTNESS] == "again-light"
+
+
+def test_photo_walls_own_settings_go_to_neutral_only_with_a_brightness_match():
+    world = family_room()
+    neutral = []
+
+    class Watched(AtTheRemote):
+        def answer(self, sitting):
+            neutral.append(sitting.ask)
+            return super().answer(sitting)
+
+    house, sitting = world.house(), None
+    outcome = flow.opened(ToolId.BRIGHTNESS, house)
+    person = Watched(world)
+    while outcome.sitting is not None:
+        assert not outcome.neutral
+        apply(world, outcome)
+        sitting = outcome.sitting
+        outcome = flow.answered(sitting, person.answer(sitting), world.house())
+    assert outcome.neutral and outcome.keep and sitting.ask in (Ask.PAD, Ask.COLOUR)
+
+
+def test_brightness_starts_over_when_no_lamp_it_knew_is_left():
+    world = World(lamps={"sofa": Lamp(60, level=1.0)}, rest=1.5, curve=GreyCurve())
+    first_evening(world)
+    world.lamps = {"new": Lamp(60, level=1.0)}
+    world.m *= .5
+    run(world, ToolId.CHANGED)
+    for tool in (ToolId.BLACK, ToolId.GREY_BAND, ToolId.HOLDS, ToolId.GREYS):
+        run(world, tool)
+    assert run(world, ToolId.BRIGHTNESS, AtTheRemote(world)).ended == "done"
+    assert states(world)[ToolId.BRIGHTNESS] == "done" and worked(world).state.tied
+    assert first_due(built_in().paths[FIRST_EVENING], facts(world.house())) is None
+    assert drawn_as_shown(world, _levels(world)) == pytest.approx(1, abs=.08)
+
+
+def test_a_match_of_the_room_ties_the_tv_when_its_lamps_are_known_and_a_later_one_is_checked():
+    world = replace(family_room(), curve=GreyCurve())
+    first_evening(world)
+    run(world, ToolId.LAMPS)
+    before = {view.light: view.lux for view in worked(world).lights}
+    world.m *= .6
+    run(world, ToolId.CHANGED)
+    assert run(world, ToolId.ROOM).ended == "matches"
+    assert states(world)[ToolId.ROOM] == states(world)[ToolId.LAMPS] == "done"
+    assert {view.light: view.lux for view in worked(world).lights} == pytest.approx(before, rel=.06)
+    world.lamps["sofa"].lux *= 3                                            # nobody said so: the sum tells
+    assert run(world, ToolId.ROOM).ended == "off"
+
+
+def test_a_lamp_said_to_have_changed_ties_nothing():
+    world = replace(family_room(), curve=GreyCurve())
+    first_evening(world)
+    run(world, ToolId.LAMPS)
+    world.lamps["sofa"].lux *= 3
+    run(world, ToolId.CHANGED, Saying(world, CHANGED=["lamp"]))
+    run(world, ToolId.CHANGED)
+    run(world, ToolId.ROOM)
+    assert not worked(world).state.tied
+    assert run(world, ToolId.BRIGHTNESS, AtTheRemote(world)).ended == "done" and worked(world).state.tied
+
+
+def test_a_step_that_would_be_cut_short_is_not_taken():
+    world = replace(family_room(), software=replace(NEUTRAL_SOFTWARE, colour_temperature_kelvin=KELVIN_MIN + 100))
+    run(world, ToolId.ROOM)
+    asked = flow.opened(ToolId.DIFFERENCE, world.house())
+    while asked.sitting.ask is not Ask.DIFFERENCE:
+        asked = flow.answered(asked.sitting, Answer(choice="anyway"), world.house())
+    warmer = flow.answered(asked.sitting, Answer(choice="warmer"), world.house())
+    assert warmer.keep == () and warmer.sitting.hint == "at-limit"
+    assert flow.answered(asked.sitting, Answer(choice="cooler"), world.house()).keep
+
+
+def test_by_day_the_first_evening_waits_for_the_tv_and_goes_past_nothing():
+    world = replace(family_room(), sun=(30.0, 180.0))
+    path = built_in().paths[FIRST_EVENING]
+    for tool in path[:4]:
+        run(world, tool)
+    assert first_due(path, facts(world.house())) is ToolId.BRIGHTNESS
+
+
+def test_the_settings_behind_a_fault_keep_what_was_said_and_ask_whether_anything_changed():
+    world = replace(family_room(), curve=GreyCurve())
+    run(world, ToolId.GREY_BAND, Saying(world, BAND=["patchy", "even"]))
+    assert Ask.TV_CHANGED not in world.asks and states(world)[ToolId.TV_SETTINGS] == "to-do", "nothing rests on it yet"
+    first_evening(world)
+    said = world.matches[-1]
+
+    class Untouched(Saying):
+        changed_tv = "no"
+
+        def answer(self, sitting):
+            if sitting.ask is Ask.BAND_FIX:
+                return Answer(choice="next", lines={"noise": "greyed-out"})
+            return super().answer(sitting)
+
+    run(world, ToolId.GREY_BAND, Untouched(world, BAND=["patchy", "even"]))
+    assert Ask.TV_CHANGED in world.asks and states(world)[ToolId.BRIGHTNESS] == "done"
+    lists = [match.seen for match in world.matches if match.kind is Kind.SETTINGS]
+    assert lists[-1].lines == {"sharpness": "done", "noise": "greyed-out"} and said in world.matches
+    run(world, ToolId.GREY_BAND, Saying(world, BAND=["patchy", "even"]))
+    assert states(world)[ToolId.BRIGHTNESS] == "again-light"

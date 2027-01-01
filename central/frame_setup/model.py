@@ -23,7 +23,7 @@ from central.frame_setup.pad import Closeness
 from contracts.frame_lighting import FrameLight, FrameLighting
 from contracts.light_physics import Linear
 from contracts.models import Model
-from contracts.node_picture import DisplayLight
+from contracts.node_picture import NEUTRAL_SOFTWARE, DisplayLight, SoftwarePicture
 from contracts.room_light import RoomLightId
 
 ACROSS: Final = -1                      # "Across the room" in place of a direction
@@ -83,7 +83,8 @@ class LitLight(Model):
 class CardSeen(Model):
     """A card match. `light`: what it is about (LIGHT). `low`: at the lamp's low evening level.
     `coloured`: the person judged the colour too. `direction`: where the light is. `sun`: its height
-    and compass direction, degrees."""
+    and compass direction, degrees. `fresh`: no lamp known from before could tie the display's new state,
+    so this match starts its light over (work_out.py `_evening`)."""
     kind: Literal[Kind.LIGHT, Kind.REST, Kind.ROOM, Kind.TOGETHER, Kind.DAYLIGHT, Kind.ANCHOR]
     cards: tuple[CardDrive, ...]        # empty: the cards could not be seen at all (REST: no light)
     closeness: Closeness
@@ -93,6 +94,7 @@ class CardSeen(Model):
     coloured: bool = False
     direction: Direction | None = None
     sun: tuple[float, float] | None = None
+    fresh: bool = False
 
 
 class ReachesSeen(Model):
@@ -113,8 +115,10 @@ LineSaid = Literal["done", "not-on-tv", "greyed-out"]
 
 
 class SettingsSeen(Model):
-    """The TV's checklist as the person left it: what was said of each line, by the control it names."""
+    """The TV's checklist as the person left it: what was said of each line, by the control it names. `part`:
+    only the lines behind one fault were gone through."""
     kind: Literal[Kind.SETTINGS] = Kind.SETTINGS
+    part: bool = False
     lines: dict[str, LineSaid] = Field(max_length=32)
 
 
@@ -180,6 +184,8 @@ class TypedSeen(Model):
     corrected: bool = False                                 # the correction changed, to `tone` and `matrix`
     tone: tuple[tuple[int, ...], ...] | None = None
     matrix: tuple[float, ...] | None = None
+    kelvin: bool = False                                    # Photo Wall's colour temperature
+    gamma: bool = False                                     # its gamma
     lights: tuple[FrameLight, ...] = ()                     # every view of each light changed
     changed_lights: tuple[RoomLightId, ...] = ()            # those lights, one with no view here removed
 
@@ -259,6 +265,7 @@ class House:
     lights: Mapping[RoomLightId, HouseLight]
     matches: tuple[Match, ...]                  # standing, oldest first
     responses: Mapping[RoomLightId, Callable[[float], float]] = field(default_factory=dict)  # metered dimming
+    software: SoftwarePicture = NEUTRAL_SOFTWARE            # Photo Wall's own settings, a trim's steps in them
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
 
 

@@ -1,4 +1,4 @@
-"""The setup file (decision 0065): what every step of a Frame's setup says, what each TV calls its controls,
+"""The setup file (decision 0066): what every step of a Frame's setup says, what each TV calls its controls,
 the TV's checklist, the sample pictures and the paths, as data. What each answer leads to is flow.py's.
 
 `built_in()` is the file Central ships (setup.json). `step_problem` and `path_problem` are the checks each
@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from central.frame_setup.tools import FIRST_EVENING, STEPS, TOOLS, StepId, ToolId
+from central.frame_setup.tools import ENDINGS, FIRST_EVENING, STEPS, TOOLS, StepId, ToolId
 from contracts.models import Model
 
 Words = Annotated[str, Field(min_length=1, max_length=400)]
@@ -44,8 +44,10 @@ class StepWords(Model):
 
 
 class ToolWords(Model):
+    """`done`: said when it ended as it should; None: the file's own word for that (`endings`)."""
     name: Label
     about: Words
+    done: Words | None = None
 
 
 class ChecklistLine(Model):
@@ -70,10 +72,11 @@ class TvNames(Model):
 
 
 class SetupFile(Model):
-    """`number` goes up with every change."""
+    """`number` goes up with every change. `endings`: what each way a tool can end means (tools.py `ENDINGS`)."""
     number: int = Field(ge=1)
     tools: dict[ToolId, ToolWords]
     steps: dict[StepId, StepWords]
+    endings: dict[str, Words]
     checklist: Annotated[tuple[ChecklistLine, ...], Field(min_length=1, max_length=32)]
     tvs: Annotated[tuple[TvNames, ...], Field(min_length=1)]
     paths: dict[str, tuple[ToolId, ...]]
@@ -121,6 +124,9 @@ def file_problems(file: SetupFile) -> dict[str, str]:
     out |= {f"path {name}": why for name, path in file.paths.items() if (why := path_problem(path)) is not None}
     out |= {f"step {step}": "missing" for step in StepId if step not in file.steps}
     out |= {f"tool {tool}": "missing" for tool in ToolId if tool not in file.tools}
+    out |= {f"ending {ending}": "missing" for ending in ENDINGS if ending not in file.endings}
+    out |= {f"ending {ending}": "nothing fills a slot here" for ending, words in file.endings.items() if SLOT.search(words)}
+    out |= {f"ending {ending}": "no tool ends so" for ending in file.endings if ending not in ENDINGS}
     out |= {f"checklist {line.control}": "a TV has no name for it" for line in file.checklist if line.control not in controls}
     if FIRST_EVENING not in file.paths:
         out[f"path {FIRST_EVENING}"] = "missing"

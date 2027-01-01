@@ -192,7 +192,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   };
   const picture = usePictureSession({ frameId, open: tab === "picture" && frame !== undefined });
   const displaySetup = useDisplaySetup(frameId, tab === "picture" && frame !== undefined);
-  // The Frame's setup by eye (decisions 0048, 0065): the Overview's tools, or the one step under way, alone.
+  // The Frame's setup by eye (decisions 0048, 0066): the Overview's tools, or the one step under way, alone.
   const setup = useFrameSetup(frameId, tab === "overview" && isBound(frame));
   useDarkPage(setup.following);
   // The shown tab's live session, if it has one: the one a tab change would leave.

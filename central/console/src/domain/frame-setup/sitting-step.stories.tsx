@@ -40,6 +40,8 @@ export const SwitchByHand: Story = at({ ...LAMP, step: STEPS.where, shown: false
 export const Difference: Story = at({ tool: "difference", step: STEPS.difference, place: [7, 7] });
 /** Which lamp changed. */
 export const WhichLamp: Story = at({ tool: "changed", step: STEPS.which });
+/** The house has no lamp to name. */
+export const NoLamps: Story = { args: { ...at({ tool: "changed", step: STEPS.which }).args, lights: [] } };
 /** The Frame shows nothing of it. */
 export const NotShown: Story = at({ shown: false, unseen: true });
 /** The answer was refused. */

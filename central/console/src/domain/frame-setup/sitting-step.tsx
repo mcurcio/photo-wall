@@ -28,6 +28,7 @@ export interface SittingStepProps {
 const WAITING = "Waiting for the Frame…";
 const LAMPS = "Waiting for the lamps…";
 const READY = "Shown on the Frame";
+const NO_LAMPS = "No lights are set for this room yet, so no lamp was matched. Add lights under House, Lights.";
 const UNSEEN = "The Frame has not shown this yet. Check that the TV is on, or stop and see what the Frame's page says.";
 type Said = NonNullable<ChecklistLineView["said"]>;
 const SAID: readonly { value: Said; label: string }[] = [
@@ -134,7 +135,7 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
       </>
     ),
     lights: () => <LightTicks key={key} lights={lights} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
-    lamp: () => (
+    lamp: () => lights.length === 0 ? <Note>{NO_LAMPS}</Note> : (
       <Buttons>
         {lights.map((light) => (
           <Button key={light.light} disabled={disabled} onClick={() => answer({ choice: "lamp", lights: [light.light] })}>{light.name}</Button>

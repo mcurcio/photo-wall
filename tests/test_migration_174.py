@@ -1,4 +1,4 @@
-"""173 (a Frame's setup as a toolbox, decision 0065) over matches kept at the schema before it, in raw SQL: what
+"""174 (a Frame's setup as a toolbox, decision 0066) over matches kept at the schema before it, in raw SQL: what
 was matched stays and is read by today's code, what is asked no more goes, and a sitting under way ends."""
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ BEFORE = [
     _look("print", "right", "canvas"), _look("print", "blacks-glow", "canvas"), _state("deeper")]
 
 
-def test_173_keeps_every_match_and_reads_it_with_todays_words(database_provisioner):
+def test_174_keeps_every_match_and_reads_it_with_todays_words(database_provisioner):
     with database_provisioner.empty() as conninfo:
         db = Database(conninfo, application_name="photo-wall-test")
         try:
-            migrate_before(db, "173")
+            migrate_before(db, "174")
             display = uuid4()
             with db.transaction() as conn:
                 conn.execute("INSERT INTO frames(id, surface_id, x_mm, y_mm, calibration, name, lighting, created_at, "
@@ -54,10 +54,14 @@ def test_173_keeps_every_match_and_reads_it_with_todays_words(database_provision
                              (uuid4(), display))
             db.migrate()
             with db.transaction() as conn:
-                rows = conn.execute("SELECT at, kind, seen::text AS seen, tool FROM setup_matches ORDER BY at").fetchall()
+                rows = conn.execute("SELECT at, kind, seen::text AS seen, tool FROM setup_matches WHERE withdrawn_at IS NULL "
+                                    "ORDER BY at").fetchall()
+                gone = conn.execute("SELECT at, kind, withdrawn_by FROM setup_matches WHERE withdrawn_at IS NOT NULL ORDER BY at").fetchall()
                 assert conn.execute("SELECT 1 FROM frame_setup_sittings").fetchall() == []
             seen = {int(row["at"]): SEEN.validate_json(row["seen"]) for row in rows}
-            assert sorted(seen) == [0, 1, 2, 4, 5, 6, 8, 9], "only the two looks asked no more are gone"
+            assert sorted(seen) == [0, 1, 2, 4, 5, 6, 8, 9]
+            assert [(int(row["at"]), row["kind"], row["withdrawn_by"]) for row in gone] == [
+                (3, "own-light", "central"), (7, "print", "central")], "the two looks asked no more are withdrawn, and kept"
             assert all(row["kind"] == seen[int(row["at"])].kind and row["tool"] is None for row in rows)
             assert seen[1].answer == "unsure" and (seen[8].kind, seen[8].answer) == ("glass", "yes")
             assert seen[9].reason == "light" and seen[5].cards[0].drive == (9000, 8000, 7000)

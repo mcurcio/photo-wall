@@ -48,13 +48,14 @@ from central.frame_setup.flow import (
 )
 from central.frame_setup.model import House, HouseLight, Kind, Screen
 from central.frame_setup.setup_file import SetupFile
-from central.frame_setup.tools import Ask
+from central.frame_setup.tools import Ask, ToolId
 from central.frame_setup.views import (
     HoldChange,
     SetupAnswer,
     SetupOpen,
     SetupRefusal,
     SetupView,
+    ended_view,
     no_display_view,
     setup_view,
     sitting_view,
@@ -168,13 +169,13 @@ class PgFrameSetup:
         """The Frame's setup now. DisplayRefused: unknown_frame 404."""
         with self._db.read_snapshot() as conn:
             frame = self._frame_in(conn, frame_id)
-            return self._read_in(conn, frame, None)
+            return self._read_in(conn, frame)
 
-    def _read_in(self, conn: Any, frame: Mapping[str, Any], ended: str | None) -> SetupView:
+    def _read_in(self, conn: Any, frame: Mapping[str, Any], *, stopped: bool = False) -> SetupView:
         now = _CLOCK.now_in(conn)
         if not _has_screen(frame):
-            return no_display_view(frame["id"], ended)
-        return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), ended)
+            return no_display_view(frame["id"])
+        return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), "stopped" if stopped else None)
 
     def open(self, frame_id: str, request: SetupOpen, *, by: Actor) -> SetupView:
         """Open a tool, in place of the one under way at the Frame. DisplayRefused: unknown_frame 404;
@@ -242,7 +243,7 @@ class PgFrameSetup:
             conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s AND sitting_id=%s", (frame_id, sitting_id))
             _wake_in(conn, frame["device_id"], lamps=True)
         with self._db.read_snapshot() as conn:              # apart: nothing the view meets brings the sitting back
-            return self._read_in(conn, self._frame_in(conn, frame_id), "stopped")
+            return self._read_in(conn, self._frame_in(conn, frame_id), stopped=True)
 
     def hold(self, frame_id: str, change: HoldChange, *, by: Actor) -> SetupView:
         """"Just for now", until the next sunrise or sunset (12 hours where the house has no place).
@@ -302,7 +303,7 @@ class PgFrameSetup:
         if outcome.sitting is None:
             conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s", (frame_id,))
             _wake_in(conn, frame["device_id"], lamps=True)
-            return self._view(frame, house, None, outcome.ended)
+            return self._view(frame, house, None, outcome.ended, tool=row.sitting.tool)
         return self._view(frame, house, self._put_in(
             conn, frame, house, row, outcome.sitting, sequence=row.sequence + 1, by=by), None)
 
@@ -440,6 +441,7 @@ class PgFrameSetup:
         return House(
             now=now, sun=None if place is None else sun_position(place.latitude, place.longitude, now),
             screen=_screen(frame), display=picture.light, signal_range=picture.signal_range.value,
+            software=picture.software,
             correction=None if plain else (picture.correction.tone, picture.correction.matrix), lighting=lighting,
             lights=self._lights_in(conn, frame["id"], lighting), matches=matches_in(conn, frame["id"], frame["d_id"]),
             responses=responses, dimming=dimming_elsewhere_in(conn, responses, but=frame["id"]))
@@ -472,7 +474,8 @@ class PgFrameSetup:
                 colour=colour_light(entry.colour), bulb=bulb)
         return out
 
-    def _view(self, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None) -> SetupView:
+    def _view(self, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None,
+              *, tool: ToolId | None = None) -> SetupView:
         sitting = None
         if row is not None:
             shown, waited = _picture_shown(frame, row), house.now - row.lamps_at
@@ -480,7 +483,8 @@ class PgFrameSetup:
             sitting = sitting_view(
                 row.sitting_id, row.sequence, row.sitting, house, self._file, frame["display_name"], shown=shown and settled,
                 late=waited >= LAMPS_LATE_SECONDS, unseen=not shown and house.now - row.asked_at >= PICTURE_LATE_SECONDS)
-        return setup_view(frame["id"], frame["display_name"] or "This display", house, self._file, sitting=sitting, hold=setup_hold(frame), ended=ended)
+        return setup_view(frame["id"], frame["display_name"] or "This display", house, self._file, sitting=sitting, hold=setup_hold(frame),
+                          ended=None if ended is None else ended_view(tool, ended, house, self._file))
 
 
 def hold_end(house: HouseTime, now: float) -> float:

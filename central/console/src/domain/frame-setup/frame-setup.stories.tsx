@@ -16,18 +16,18 @@ type Story = StoryObj<typeof meta>;
 export const New: Story = { args: { view: NEW } };
 /** The TV and two of four lamps are done: the first evening goes on. */
 export const Partly: Story = {};
-/** Every other way a tool can stand: skipped, unfinished, or out of date. */
+/** Every other way a tool can stand: skipped, can't tell, or out of date. */
 export const Mixed: Story = { args: { view: MIXED } };
 /** By day: what needs the dark says so, and so does what comes next. */
 export const ByDay: Story = { args: { view: BY_DAYLIGHT } };
 /** Everything done: nothing is next. */
 export const Finished: Story = { args: { view: FINISHED } };
 /** A tool just ended: what it means. */
-export const JustEnded: Story = { args: { ended: { tool: "brightness", how: "done" } } };
+export const JustEnded: Story = { args: { ended: { words: "Brightness is set, and white on the screen matches paper.", next: null } } };
 /** Something could not be told: the setup goes on. */
-export const Unsure: Story = { args: { ended: { tool: "grey-band", how: "unsure" } } };
+export const Unsure: Story = { args: { ended: { words: "That's fine. Photo Wall keeps its standard setting, and you can look again any time.", next: null } } };
 /** The lamps together did not add up: the greys are named, and offered. */
-export const GreysOff: Story = { args: { ended: { tool: "lamps", how: "greys-off" } } };
+export const GreysOff: Story = { args: { ended: { words: "The lamps do not add up: the greys need another look, about two minutes. Your matches are kept.", next: "greys" } } };
 /** A TV that hides fine patterns: its greys rest on the lamps, unchecked. */
 export const Unproved: Story = { args: { view: { ...FINISHED, unproved: true } } };
 /** A tool is open, here before a reload or on another phone. */

@@ -3,7 +3,7 @@ import type { Severity } from "../../design/tokens";
 import { minuteTime, sinceTime } from "../../timeWords.js";
 
 /*
- * Setting up a Frame by eye, in words (decisions 0048, 0065): how each tool stands, how one ended and why
+ * Setting up a Frame by eye, in words (decisions 0048, 0066): how each tool stands, how one ended and why
  * one can't start. A step's own words, buttons and pictures come from Central's setup file; nothing here
  * decides an order or a value. Pure: no React, no request.
  */
@@ -44,13 +44,11 @@ export const GROUPS: readonly { group: SetupToolView["group"]; title: string }[]
 
 type Standing = SetupToolView["state"];
 export const STANDING_MARKS: Record<Standing, Severity> = {
-  "to-do": "todo", done: "ok", unsure: "unknown", patchy: "notice", skipped: "notice", drifts: "notice", unfinished: "todo",
-  "again-light": "todo", "again-tv": "todo", "again-lamp": "todo", off: "todo", guess: "unknown",
+  "to-do": "todo", done: "ok", unsure: "unknown", patchy: "notice", skipped: "notice", drifts: "notice",
+  "again-light": "todo", "again-tv": "todo", "look-again": "todo", "again-lamp": "todo", off: "todo", guess: "unknown",
 };
 const ONE_MATCH = "One card match brings it up to date.";
 const LACKS = { dark: "After dark", day: "By day" } as const;
-/** The tools a card match settles; the others are looked at again. */
-const MATCHED: ReadonlySet<ToolId> = new Set<ToolId>(["brightness", "room", "lamps", "daylight"]);
 
 function standingWords(tool: SetupToolView, now: number | null): string {
   const when = tool.at === null ? "" : ` · ${sinceTime(tool.at, now ?? undefined)}`;
@@ -64,9 +62,9 @@ function standingWords(tool: SetupToolView, now: number | null): string {
     case "patchy": return "Patchy. Photo Wall does without it.";
     case "skipped": return "Skipped. This TV doesn't show fine patterns truly.";
     case "drifts": return "The TV changes its own light. Your matches count, and may drift.";
-    case "unfinished": return "Not finished. Nothing else changed.";
-    case "again-light": return `Made before you changed Brightness. ${ONE_MATCH}`;
-    case "again-tv": return MATCHED.has(tool.tool) ? `Made before the TV changed. ${ONE_MATCH}` : "The TV changed since. Look once more.";
+    case "again-light": return `The TV's light or signal may have changed since. ${ONE_MATCH}`;
+    case "again-tv": return `Made before the TV changed. ${ONE_MATCH}`;
+    case "look-again": return "The TV changed since. Look once more.";
     case "again-lamp": return "A lamp, the card or your seat changed since. Match it again.";
     case "off": return "Boxes showed. Correct them here.";
     case "guess": return "A guess, until you match it by day";
@@ -96,44 +94,8 @@ export function nextWords(view: SetupView): { tool: ToolId; label: string; waits
     waits: lacks === null ? null : `Next on the first evening: ${name}, ${lacks === "dark" ? "after dark" : "by day"}.` };
 }
 
-const DONE: Partial<Record<ToolId, string>> = {
-  "tv-settings": "The TV's settings are done.",
-  black: "Black is set.",
-  "grey-band": "The grey band is even.",
-  holds: "The TV keeps its light steady.",
-  brightness: "Brightness is set, and white on the screen matches paper.",
-  greys: "The greys are right.",
-  shadows: "The shadows are kept.",
-  difference: "The first evening is done. Your photos stay as you left them.",
-  seat: "Nothing stands out from your seat.",
-  whites: "The TV shows its brightest steps.",
-};
-
-/** What each ending means, and what comes next. Nothing here ends the setup: the list always goes on. */
-export function endedWords(tool: ToolId | null, ended: string): string {
-  if (ended === "done") return (tool === null ? undefined : DONE[tool]) ?? "Kept.";
-  return ({
-    unsure: "That's fine. Photo Wall keeps its standard setting, and you can look again any time.",
-    patchy: "This TV draws fine patterns its own way. That's fine: Photo Wall works the greys out from your lamps instead.",
-    drifts: "This TV changes its own light. Your matches count all the same, and are marked “may drift”.",
-    matches: "Your room matches.",
-    off: ROOM_OFF,
-    sample: "Kept as a daylight sample.",
-    "greys-off": "The lamps do not add up: the greys need another look, about two minutes. Your matches are kept.",
-    "white-clips": "The brightest steps merge into white. Turn the TV's Contrast down a little, then look again.",
-    fades: "The picture fades from there. No setting changes that: turn or tilt the Frame towards where people sit.",
-    "fine-tune": "Kept. Matching each lamp, and daylight, makes the picture follow the room.",
-    "changed-tv": "Noted. Look at Black, the grey band and Does it hold again, then match the card once. Your lamps stay matched.",
-    "changed-lamp": "Noted. Match that lamp again, then tonight's room.",
-    "changed-seat": "Noted. Match tonight's room again.",
-    stopped: "Stopped. What you matched is kept.",
-  } as Record<string, string>)[ended] ?? "Kept.";
-}
-
-/** What an ending leads to, when it is not simply the list's own next. */
-export const ENDED_NEXT: Readonly<Record<string, ToolId>> = {
-  off: "lamps", "greys-off": "greys", "white-clips": "whites", "fine-tune": "lamps", "changed-lamp": "lamps", "changed-seat": "room",
-};
+/** A tool that closed by itself: nobody was here to answer it. */
+export const CLOSED = "Stopped. What you matched is kept.";
 
 /** "First evening · 3 of 7". */
 export const placeWords = (sitting: SittingView): string | null =>

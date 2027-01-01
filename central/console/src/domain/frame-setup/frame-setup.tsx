@@ -11,7 +11,7 @@ import { Section } from "../../ui/section";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
-  ENDED_NEXT, endedWords, GROUPS, holdWords, isNew, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
+  GROUPS, holdWords, isNew, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
   toolLacks, toolName, toolWords, UNPROVED,
 } from "./words";
 
@@ -95,7 +95,7 @@ export interface FrameSetupProps {
 }
 
 /**
- * Setting a Frame up, on its Overview (decisions 0048, 0065): a toolbox. Every tool with how it stands, the TV's
+ * Setting a Frame up, on its Overview (decisions 0048, 0066): a toolbox. Every tool with how it stands, the TV's
  * first, each opened at any time; one button follows the first evening through them; and "Looks off right
  * now". No number is typed or shown. There is no Finish: each tool's result is kept as it ends.
  */
@@ -106,8 +106,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
     return <Section title={title}><Note>Photo Wall sees no TV on this Frame yet. Once one is on, it is set up from here.</Note></Section>;
   }
   const next = nextWords(view);
-  const led = ended === null ? undefined : ENDED_NEXT[ended.how];
-  const after = led !== undefined && toolLacks(view, led) === null ? led : undefined;
+  const after = ended?.next ?? undefined;
   const first = isNew(view);
   const { hold } = view;
   return (
@@ -117,7 +116,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
           <OverrideBanner kind="setup-hold" label="Just for now" title={holdWords(hold)}
             action={{ label: "Back to as set up", busy, onAction: () => onHold({ brighter: 0, warmer: 0 }) }} />
         )}
-        {ended !== null && <Note live>{endedWords(ended.tool, ended.how)}</Note>}
+        {ended !== null && <Note live>{ended.words}</Note>}
         {first && ended === null && (
           <Note>
             By eye, with the TV&apos;s remote and a sheet of plain white paper. The first evening goes through the TV, then the

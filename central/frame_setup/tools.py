@@ -1,4 +1,4 @@
-"""The toolbox (decision 0065): every tool of a Frame's setup and every step a tool can show. Pure.
+"""The toolbox (decision 0066): every tool of a Frame's setup and every step a tool can show. Pure.
 
 A tool opens at any time. What an answer leads to is flow.py's; what each step says is the setup file's
 (setup_file.py); this table is where the two meet: a step's answers, the slots its words may fill, the
@@ -202,13 +202,21 @@ STEPS: Final[dict[StepId, Step]] = {
     StepId.DIFFERENCE_BEFORE: Step("choices", ("swap",)),
     StepId.SEAT_GLASS: Step("choices", ("no", "yes", "cant-tell"), 1),
     StepId.SEAT_EVEN: Step("choices", ("even", "uneven", "cant-tell"), 5, hints=("reflects",)),
-    StepId.SEAT_ANGLE: Step("choices", ("same", "fades", "cant-tell"), 5, hints=("uneven",)),
+    StepId.SEAT_ANGLE: Step("choices", ("same", "fades", "cant-tell"), 5, hints=("uneven",), tv=True),
     StepId.WHITES: Step("squares", ("none",), 8, _slots("row")),
     StepId.CHANGED: Step("choices", ("tv", "input", "lamp", "seat")),
     StepId.CHANGED_LAMP: Step("lamp", ()),
 }
 
+# How a tool can end, and the tool that ending leads to, when it is not simply the path's next. `done`: as it
+# should be; `first-evening`: said after it once the whole path is done.
+ENDINGS: Final[dict[str, ToolId | None]] = {
+    "done": None, "unsure": None, "patchy": None, "drifts": None, "matches": None, "sample": None, "fades": None,
+    "off": ToolId.LAMPS, "greys-off": ToolId.GREYS, "fine-tune": ToolId.LAMPS, "white-clips": ToolId.CHANGED,
+    "changed-tv": None, "changed-lamp": ToolId.LAMPS, "changed-seat": ToolId.ROOM, "stopped": None, "first-evening": None,
+}
+
 FIRST_EVENING: Final = "first-evening"  # the path the big button follows
 
 
-__all__ = ["FIRST_EVENING", "STEPS", "TOOLS", "Ask", "Control", "Group", "Needs", "Step", "StepId", "Tool", "ToolId"]
+__all__ = ["ENDINGS", "FIRST_EVENING", "STEPS", "TOOLS", "Ask", "Control", "Group", "Needs", "Step", "StepId", "Tool", "ToolId"]

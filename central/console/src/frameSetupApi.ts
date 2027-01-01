@@ -2,7 +2,7 @@ import { apiWrite } from "./apiWrite.js";
 import type { HoldChange, SetupAnswer, SetupHere, SetupOpen, SetupView } from "./generated/contract";
 
 /*
- * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decisions 0048, 0065). Every one answers
+ * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decisions 0048, 0066). Every one answers
  * the whole setup, folded into `{ok: true, view}` or `{ok: false, error}`; `unreachable` when Central did
  * not answer.
  */

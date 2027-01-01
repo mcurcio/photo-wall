@@ -21,7 +21,7 @@ from central.frame_setup.work_out import dimming_found
 from contracts.display_correction import IDENTITY_CORRECTION
 from contracts.frame_lighting import FrameLighting
 from contracts.node_kept_pictures import DisplayPicture, Hold
-from contracts.node_picture import TestPatternAsk
+from contracts.node_picture import SignalRange, TestPatternAsk
 from contracts.tuning import TestPattern
 
 # A frames row `f` and this join give SETUP_COLUMNS (null with no sitting, no hold, or a sitting made
@@ -30,6 +30,7 @@ SETUP_JOIN: Final = ("LEFT JOIN frame_setup_sittings st ON st.frame_id=f.id AND 
                      "LEFT JOIN frame_holds fh ON fh.frame_id=f.id")
 SETUP_COLUMNS: Final = ("st.lease_until AS setup_lease_until, st.drawing AS setup_drawing, st.ask AS setup_ask, "
                         "(st.sitting->>'plain_lux')::float8 AS setup_plain_lux, "
+                        "st.sitting->>'signal_range' AS setup_signal_range, "
                         "fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until")
 
 # A sitting that sets the house's lamps, or matches a card by them as they are.
@@ -47,6 +48,12 @@ def setup_test_pattern(row: Mapping[str, Any], now: float) -> TestPatternAsk | N
 def setup_plain_lux(row: Mapping[str, Any], now: float) -> float | None:
     """The live sitting shows the photo as it was before anything was set up (flow.py `Sitting.plain_lux`)."""
     return None if row["setup_lease_until"] is None or row["setup_lease_until"] <= now else row["setup_plain_lux"]
+
+
+def setup_signal_range(row: Mapping[str, Any], now: float) -> SignalRange | None:
+    """The signal range the live sitting tries: the Display's own stands until the sitting keeps it."""
+    live = row["setup_lease_until"] is not None and row["setup_lease_until"] > now
+    return SignalRange(row["setup_signal_range"]) if live and row["setup_signal_range"] else None
 
 
 def setup_hold(row: Mapping[str, Any]) -> Hold | None:
@@ -137,16 +144,18 @@ def _begun_in(conn: Any, column: str, value: object) -> list[tuple[str, UUID]]:
 
 def typed_picture_in(conn: Any, display_id: UUID, before: DisplayPicture, after: DisplayPicture, *, now: float,
                      by: Actor) -> None:
-    """A Display's light or correction changed by hand (Done, Copy, a Restore, a measured setup): it wins
-    until a newer match about the same thing. Nothing where no setup by eye began."""
+    """A Display's light, correction or Photo Wall's settings changed by hand (Done, Copy, a Restore, a measured
+    setup): it wins until a newer match about the same thing. Nothing where no setup by eye began."""
     light, was = after.light, before.light
     corrected = after.correction != before.correction
-    if light == was and not corrected:
+    kelvin = after.software.colour_temperature_kelvin != before.software.colour_temperature_kelvin
+    gamma = after.software.gamma_tenths != before.software.gamma_tenths
+    if light == was and not (corrected or kelvin or gamma):
         return
     plain = after.correction == IDENTITY_CORRECTION
     seen = TypedSeen(matched_lux=light.matched_lux if light.matched_lux != was.matched_lux else None,
                      black=light.black if light.black != was.black else None,
-                     glass=light.glass if light.glass != was.glass else None, corrected=corrected,
+                     glass=light.glass if light.glass != was.glass else None, corrected=corrected, kelvin=kelvin, gamma=gamma,
                      tone=after.correction.tone if corrected and not plain else None,
                      matrix=after.correction.matrix if corrected and not plain else None)
     for frame_id, display in _begun_in(conn, "display_id", display_id):
@@ -172,4 +181,4 @@ def typed_lights_in(conn: Any, frame_id: str, before: FrameLighting, after: Fram
 
 
 __all__ = ["NEEDS_LAMPS", "MadeWith", "SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
-           "setup_plain_lux", "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]
+           "setup_plain_lux", "setup_signal_range", "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]

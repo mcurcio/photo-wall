@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from support.trial_bus import OUTPUT, documents_in
 from test_position_history_store import AUTH, Node, _client, _see_display, _sql
 
 from central.display_setup.daylight import sun_position
+from central.displays.picture_history import PictureEntryKind, set_up_record
 from central.displays.ports import DisplayRefused
 from central.displays.views import CopyOutcome, PictureCopyRequest
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
@@ -23,9 +25,10 @@ from central.frame_setup.tools import Ask, StepId, ToolId
 from central.frame_setup.views import HoldChange, SetupAnswer, SetupOpen
 from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.display_setup_store import PgDisplaySetup
-from central.infra.display_store import PgPictureSessions
+from central.infra.display_store import PgPictureSessions, write_picture
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
 from central.infra.frame_setup_store import PgFrameSetup
+from central.infra.picture_columns import PICTURE_COLUMNS, stored_picture
 from central.infra.room_light_store import PgRoomLights
 from central.room_light.model import LightStated, ReportedLight, ReporterRef, TypedColour
 from contracts.light_physics import luminance
@@ -134,7 +137,7 @@ def _refused(call) -> tuple[str, int]:
 def test_tonights_room_is_kept_and_the_frame_uses_it_at_once(registry):
     home = Evening(registry)
     view = home.run(ToolId.ROOM)
-    assert view.ended == "done" and {tool.tool: tool.state for tool in view.tools}[ToolId.ROOM] == "done"
+    assert view.ended.how == "done" and {tool.tool: tool.state for tool in view.tools}[ToolId.ROOM] == "done"
     assert view.next is ToolId.TV_SETTINGS, "the TV is still to be looked at"
     lights = {one["light"]: one for one in home.lighting()["lights"]}
     assert lights["sofa"]["lux"] == pytest.approx(60, rel=.06) and "shelf" not in lights
@@ -155,7 +158,7 @@ def test_each_light_is_stepped_by_the_hub_and_let_go_at_the_end(registry):
     assert {(a.entity_id, a.on) for a in asks.lamp_asks_now().lamps} == {("light.sofa", True), ("light.shelf", False)}
     assert asks.lamp_asks_now().run == str(view.sitting.sitting_id)
     view = home.run(ToolId.LAMPS)
-    assert view.ended == "matches" and [one for one in view.tools if one.tool is ToolId.LAMPS][0].state == "done"
+    assert view.ended.how == "matches" and [one for one in view.tools if one.tool is ToolId.LAMPS][0].state == "done"
     assert asks.lamp_asks_now().lamps == ()
     lux = {one["light"]: one["lux"] for one in home.lighting()["lights"]}
     assert lux["sofa"] == pytest.approx(60, rel=.06) and lux["shelf"] == pytest.approx(30, rel=.06)
@@ -248,7 +251,7 @@ def test_the_routes_answer_the_whole_setup(registry):
         opened = client.post(path + "/open", headers=AUTH, json={"tool": "tv-settings"}).json()
         body = {"sitting_id": opened["sitting"]["sitting_id"]}
         assert client.post(path + "/here", headers=AUTH, json=body).json()["sitting"]["step"]["step"] == "tv-settings"
-        assert client.post(path + "/stop", headers=AUTH, json=body).json()["ended"] == "stopped"
+        assert client.post(path + "/stop", headers=AUTH, json=body).json()["ended"]["how"] == "stopped"
         assert client.put(path + "/hold", headers=AUTH, json={"brighter": 3, "warmer": 0}).status_code == 422
         gone = client.post(path + "/answer", headers=AUTH, json={
             "sitting_id": str(uuid4()), "sequence": 1, "answer": {"choice": "next"}})
@@ -336,7 +339,7 @@ def test_the_open_page_never_makes_an_answer_late_and_a_display_that_left_ends_t
     assert turned.sitting.sequence == view.sitting.sequence
     _sql(registry, "UPDATE outputs SET display_report='{}'")
     assert home.store.view(FRAME).display_name is None and home.store.view(FRAME).sitting is None
-    assert home.store.stop(FRAME, uuid4(), by="console").ended == "stopped"
+    assert home.store.stop(FRAME, uuid4(), by="console").display_name is None
     _sql(registry, "UPDATE outputs SET display_id=NULL")
     assert home.store.here(FRAME, view.sitting.sitting_id, by="console").sitting is None
     assert _sql(registry, "SELECT 1 FROM frame_setup_sittings") == []
@@ -387,3 +390,42 @@ def test_a_trim_asks_for_as_many_steps_as_were_pressed_and_keeps_what_was_typed(
         view = home.press(view, Answer(choice="lighter"))
     home.press(view, Answer(choice="right"))
     assert _document(home).software.gamma_tenths == 22
+
+
+def test_a_signal_black_tries_is_the_sittings_own_and_goes_with_it(registry):
+    home = Evening(registry)
+    _sql(registry, "UPDATE outputs SET display_identity=%s", (json.dumps({"maker": "SAM", "product": 1, "name": "TV", "serial": "1"}),))
+    stored = lambda: _sql(registry, "SELECT signal_range FROM displays")[0]["signal_range"]   # noqa: E731
+    was = stored()
+    view = home.run(ToolId.BLACK, until=lambda view: view.sitting.step.step is StepId.BLACK)
+    assert _document(home).signal_range.value == "full" and stored() == was == "auto" and _trying(home) is not None
+    home.store.stop(FRAME, view.sitting.sitting_id, by="console")
+    assert _document(home).signal_range.value == "auto" and _trying(home) is None
+    home.run(ToolId.BLACK, until=lambda view: view.sitting.step.step is StepId.BLACK)
+    _sql(registry, "UPDATE frame_setup_sittings SET lease_until=1")
+    assert _document(home).signal_range.value == "auto", "a page that went away leaves the TV as it was"
+    home.run(ToolId.BLACK)
+    assert stored() == _document(home).signal_range.value == "full"
+
+
+def test_a_number_typed_after_a_trim_outlives_the_next_match_of_the_room(registry):
+    home = Evening(registry)
+    home.run(ToolId.ROOM)
+    view = home.run(ToolId.DIFFERENCE, until=lambda view: view.sitting.step.step is StepId.DIFFERENCE)
+    home.press(home.press(view, Answer(choice="warmer")), Answer(choice="good"))
+    with registry.db.transaction() as conn:
+        [row] = conn.execute(f"SELECT d.id, {PICTURE_COLUMNS} FROM displays d").fetchall()  # noqa: S608
+        before = stored_picture(row)
+        after = replace(before, software=replace(before.software, colour_temperature_kelvin=5000))
+        write_picture(conn, row["id"], replace(set_up_record(after), kind=PictureEntryKind.KEPT_DONE), by="console")
+    home.run(ToolId.ROOM)
+    assert _document(home).software.colour_temperature_kelvin == 5000
+
+
+def test_an_ending_says_what_it_means_and_where_it_leads(registry):
+    home = Evening(registry)
+    view = home.run(ToolId.ROOM)
+    assert (view.ended.words, view.ended.next) == (built_in().endings["done"], None)
+    view = home.run(ToolId.DIFFERENCE, until=lambda view: view.sitting.step.step is StepId.DIFFERENCE)
+    view = home.press(view, Answer(choice="more"))
+    assert view.ended.next is ToolId.LAMPS and built_in().endings["first-evening"] not in view.ended.words

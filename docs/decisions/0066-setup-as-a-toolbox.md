@@ -1,5 +1,5 @@
 <!-- page-kind: decision -->
-# 0065 — A Frame's setup as a toolbox, its words in one file
+# 0066 — A Frame's setup as a toolbox, its words in one file
 
 **Date:** 2027-01-01 · **Page kind:** decision · **Status:** built. **Layer:** module (the tools, what is data and what is code). **Builds on and amends:** [0048](0048-setup-by-eye.md) §2 (skipping Greys), §4 (when the glass is taken as shiny), §5 (the parts and their asks, replaced), §6 (a TV that changes its own light).
 
@@ -32,26 +32,28 @@ How each tool stands is worked out from the matches kept (`facts.py`), never fro
 
 ### 2. Answers that used to stop
 
-- **The grey band, twice patchy:** kept as seen; Greys is skipped and worked out from the lamps (0048 §2).
+- **The grey band, twice patchy:** kept as seen; Greys is skipped and its curve worked out from the lamps (0048 §2). A later look that finds the band even brings Greys back.
 - **The TV changes its own light:** the matches count and say they may drift. They used to stop counting.
 - **"Can't tell":** the standard setting stays, and the setup goes on.
 - **The glass** is taken as shiny when a lamp is seen in it ("Look from your seat"), no longer when blacks glow: that is the TV's own light, which Brightness lowers.
 
 ### 3. Brightness replaces "its light fully up" and "Deeper evenings"
 
-The screen round the card is drawn at the paper's share of full in the lamps' colour, and the person lowers the TV's own control until the two match, then the phone does the fine part. A new display state opens, tied to the one before by that match.
+The screen round the card is drawn at the paper's share of full in the lamps' colour, and the person lowers the TV's own control until the two match, then the phone does the fine part. A new display state opens, tied to the one before by that match. With no lamp left that was matched before, the match starts over as an ordinary evening's. Photo Wall's own contrast, gamma and colour temperature go back to neutral once the match is kept, not before.
+
+A signal range that Black tries belongs to the tool while it is open: the display's own changes only when Black is answered, and a page that goes away changes nothing.
 
 ### 4. By eye, on a photo
 
-Shadows and See the difference move the result by small steps (`TRIM_KELVIN`, and gamma by `TRIM_GAMMA`). A step is kept as a `trim` row like any match, applied last; a value typed by hand keeps its place, moved by the same step. "Show before" sends the picture as the TV makes it, and stores nothing.
+Shadows and See the difference move the result by small steps (`TRIM_KELVIN`, and gamma by `TRIM_GAMMA`). A step is kept as a `trim` row like any match, applied last; a value typed by hand before it keeps its place, moved by the same step; one typed after it ends that step. A step that a limit would cut short is not taken. "Show before" sends the picture as the TV makes it, and stores nothing.
 
 ### 5. The setup file
 
-`central/frame_setup/setup.json`, read by `setup_file.py`: a number that goes up with every change; each step's words, buttons and sample pictures; what each make of TV calls a control; the checklist; the paths.
+`central/frame_setup/setup.json`, read by `setup_file.py`: a number that goes up with every change; each step's words, buttons and sample pictures; what each make of TV calls a control; the checklist; what each ending means; the paths.
 
 | Data | Code |
 |---|---|
-| What a step says, and what its buttons say | Which steps and answers exist |
+| What a step, a button and an ending say | Which steps, answers and endings exist, and which tool an ending leads to |
 | Names and menu paths by make of TV | What each answer leads to |
 | Which parts of a test picture a sample shades | The test pictures, drawn on the phone from the same places as on the Frame (`samples.py`) |
 | The checklist, and which fault each line can cause | The arithmetic, and what a change affects |

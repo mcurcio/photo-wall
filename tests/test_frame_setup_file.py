@@ -1,4 +1,4 @@
-"""The setup file (decision 0065): the built-in one is whole, each check refuses what it must, and every sample
+"""The setup file (decision 0066): the built-in one is whole, each check refuses what it must, and every sample
 picture can be drawn at every step it stands for."""
 from __future__ import annotations
 

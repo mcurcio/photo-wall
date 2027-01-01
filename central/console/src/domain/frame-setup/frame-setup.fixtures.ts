@@ -52,9 +52,9 @@ export const MIXED: SetupView = {
   ...PARTLY, next: "brightness",
   tools: tools({
     ...THE_TV, black: { state: "unsure", at: EVENING - HOUR }, "grey-band": { state: "patchy", at: EVENING - HOUR },
-    holds: { state: "drifts", at: EVENING - HOUR }, brightness: { state: "unfinished" }, greys: { state: "skipped" },
+    holds: { state: "drifts", at: EVENING - HOUR }, brightness: { state: "again-light", at: EVENING - 50 * HOUR }, greys: { state: "skipped" },
     room: { state: "again-light", at: EVENING - 50 * HOUR }, lamps: { state: "again-lamp", at: EVENING - 50 * HOUR, done: 3, of: 4 },
-    daylight: { state: "again-light", at: EVENING - 50 * HOUR, done: 1, lacks: "day" }, whites: { state: "again-tv", at: EVENING - 50 * HOUR },
+    daylight: { state: "again-light", at: EVENING - 50 * HOUR, done: 1, lacks: "day" }, whites: { state: "look-again", at: EVENING - 50 * HOUR },
   }),
 };
 export const BY_DAYLIGHT: SetupView = {

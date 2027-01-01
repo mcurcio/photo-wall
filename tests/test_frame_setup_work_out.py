@@ -355,3 +355,16 @@ def test_a_low_suns_match_is_not_carried_to_noon_in_full():
     noon = daylight_now([low], (), sun, 9600.0)
     assert 100 < noon <= 100 * clear_sky_lux(50.0) / clear_sky_lux(10.0) * 1.001
     assert daylight_now([DaylightSeen(at=0.0, lux=100.0, sun=None)], (), sun, 9600.0) == daylight_now((), (), sun, 9600.0)
+
+
+def test_a_number_typed_after_a_trim_ends_that_step_alone():
+    room = evening()
+    bare = room.worked().display.matched_lux
+    room.keep(TrimSeen(brighter=2, warmer=1, shadows=-1))
+    assert room.worked().display.matched_lux < bare
+    room.keep(TypedSeen(matched_lux=500.0))
+    assert room.worked().trim == TrimSeen(warmer=1, shadows=-1) and room.worked().display.matched_lux == 500.0
+    room.keep(TypedSeen(kelvin=True))
+    assert room.worked().trim == TrimSeen(shadows=-1)
+    room.keep(TypedSeen(gamma=True))
+    assert room.worked().trim == TrimSeen()

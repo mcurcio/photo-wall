@@ -180,6 +180,7 @@ from central.infra.frame_setup_rows import (
     next_setup_deadline_in,
     setup_hold,
     setup_plain_lux,
+    setup_signal_range,
     setup_test_pattern,
     sitting_open_in,
     typed_picture_in,
@@ -1174,8 +1175,9 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     """What the picture document carries for the Display last seen on the Output: the picture in
     force (its open session's draft while live, `reverted` once the lease ran out with no Done;
     `picture.effective_picture`), under the Frame's hold unless a session is live (what is being
-    changed is shown as it is; rules/kept_pictures.py `held`), with a Revert's pending instruction beside it
-    (`picture.with_restore`), or a new Display's (`default_picture`) when none was seen."""
+    changed is shown as it is; rules/kept_pictures.py `held`), under the signal range a setup tries, with a
+    Revert's pending instruction beside it (`picture.with_restore`), or a new Display's (`default_picture`)
+    when none was seen."""
     if _no_display(row):
         return default_picture()
     session = picture_session(row)
@@ -1185,15 +1187,17 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
         return replace(stored, software=NEUTRAL_SOFTWARE, correction=IDENTITY_CORRECTION,
                        light=replace(stored.light, matched_lux=plain))
     hold = None if session is not None and session.lease.live(now) else setup_hold(row)
-    return with_restore(held(effective_picture(stored_picture(row), session, now), hold, now),
+    picture = effective_picture(stored_picture(row), session, now)
+    tried = setup_signal_range(row, now)
+    return with_restore(held(picture if tried is None else replace(picture, signal_range=tried), hold, now),
                         {code: int(value) for code, value in row["hardware_restore"].items()})
 
 
 def _trying(row: Mapping[str, Any], now: float) -> int | None:
     """What `KeptPicture.trying` says of the Display: None without a live session; else a number that rises
     every TRYING_SAID_SECONDS as the console keeps the session alive (read from its idle deadline). A setup's
-    "before" is tried the same way, by the sitting's lease."""
-    if setup_plain_lux(row, now) is not None:
+    "before", and the signal range it tries, are tried the same way, by the sitting's lease."""
+    if setup_plain_lux(row, now) is not None or setup_signal_range(row, now) is not None:
         return int(row["setup_lease_until"] // TRYING_SAID_SECONDS)
     session = picture_session(row)
     return (int(session.lease.idle_until // TRYING_SAID_SECONDS)

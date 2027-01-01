@@ -1,4 +1,4 @@
-"""What the console is sent about a Frame's setup by eye (decisions 0048, 0065). Pure: built from the house
+"""What the console is sent about a Frame's setup by eye (decisions 0048, 0066). Pure: built from the house
 as the flow sees it and the setup file. A step comes with its words, buttons and sample pictures filled in;
 a state, an ending or a refusal is a code the console words."""
 from __future__ import annotations
@@ -25,6 +25,7 @@ from central.frame_setup.pad import Closeness
 from central.frame_setup.samples import Sketch, sketch
 from central.frame_setup.setup_file import Cause, SetupFile, controls_of, filled
 from central.frame_setup.tools import (
+    ENDINGS,
     FIRST_EVENING,
     STEPS,
     TOOLS,
@@ -181,9 +182,17 @@ class HoldView(Model):
     until: float
 
 
+class EndedView(Model):
+    """How a tool ended (tools.py `ENDINGS`), what that means, and the tool it leads to when that is not simply
+    the first evening's next and can be used now."""
+    how: str
+    words: str
+    next: ToolId | None
+
+
 class SetupView(Model):
     """A Frame's setup: every tool, and the one the first evening goes on with (`next`; None: it is done).
-    `ended`: in the answer that ended a tool, how (flow.py's words)."""
+    `ended`: in the answer that ended a tool, how."""
     frame_id: str
     display_name: str | None            # None: no display is known on this Frame
     tools: tuple[SetupToolView, ...]
@@ -194,7 +203,7 @@ class SetupView(Model):
     unproved: bool                      # the greys come from lamps alone and lamps together, never checked
     sitting: SittingView | None
     hold: HoldView | None
-    ended: str | None = None
+    ended: EndedView | None = None
 
 
 def tools_view(house: House, file: SetupFile) -> tuple[SetupToolView, ...]:
@@ -278,14 +287,25 @@ def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House
         closeness=sitting.closeness, shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen)
 
 
-def no_display_view(frame_id: str, ended: str | None = None) -> SetupView:
+def ended_view(tool: ToolId | None, how: str, house: House, file: SetupFile) -> EndedView:
+    """`tool`: the one that ended; None: it was stopped."""
+    words, path = file.endings[how], file.paths[FIRST_EVENING]
+    if how == "done" and tool is not None:
+        words = file.tools[tool].done or words
+    if tool is not None and tool == path[-1] and first_due(path, facts(house)) is None:
+        words = f"{words} {file.endings['first-evening']}"
+    leads = ENDINGS[how]
+    return EndedView(how=how, words=words, next=None if leads is None or lacks(leads, house) is not None else leads)
+
+
+def no_display_view(frame_id: str) -> SetupView:
     """A Frame no display is known on: nothing to set up yet."""
     return SetupView(frame_id=frame_id, display_name=None, tools=(), first_evening=(), next=None, lights=(), room_off=False,
-                     unproved=False, sitting=None, hold=None, ended=ended)
+                     unproved=False, sitting=None, hold=None)
 
 
 def setup_view(frame_id: str, display_name: str | None, house: House, file: SetupFile, *, sitting: SittingView | None,
-               hold: Hold | None, ended: str | None = None) -> SetupView:
+               hold: Hold | None, ended: EndedView | None = None) -> SetupView:
     known = facts(house)
     worked, path = known.worked, file.paths[FIRST_EVENING]
     return SetupView(
@@ -297,6 +317,6 @@ def setup_view(frame_id: str, display_name: str | None, house: House, file: Setu
             brighter=hold.brighter, warmer=hold.warmer, until=hold.until), ended=ended)
 
 
-__all__ = ["ButtonView", "ChecklistLineView", "HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView",
-           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "no_display_view",
+__all__ = ["ButtonView", "ChecklistLineView", "EndedView", "HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView",
+           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "ended_view", "no_display_view",
            "setup_view", "sitting_view", "step_view", "tools_view"]

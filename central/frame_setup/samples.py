@@ -1,5 +1,5 @@
 """The pictures on the phone: a step's test picture as the eye sees it from the seat, whole or with some
-parts lighter or darker (decision 0065). Pure.
+parts lighter or darker (decision 0066). Pure.
 
 Built from the same places the Frame's drawing uses (drawings.py), so the two agree. A fine pattern is the
 grey it looks like, and greys too dark or too near white to judge on a phone are spread out: the shape of a
