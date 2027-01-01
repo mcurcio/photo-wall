@@ -26,7 +26,14 @@ import pytest
 from console_tasks import open_frame
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
-from test_console_frame_page_browser import FRAME, PRESENTED, FakeSessions, _bar, _seed, saved_lighting
+from test_console_frame_page_browser import (
+    FRAME,
+    PRESENTED,
+    FakeSessions,
+    _bar,
+    _seed,
+    saved_lighting,
+)
 from test_frame_picture_browser import _off_thread
 
 from central.fleet.models import NodeControlError, TrialRefused
