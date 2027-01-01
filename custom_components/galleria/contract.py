@@ -48,6 +48,7 @@ LEVEL_MAX: Final = 255
 LIGHT_DOMAINS: Final = ('light', 'switch')
 GALLERIA_BIRTH_KEY: Final = 'galleria'
 GALLERIA_BIRTH_BYTES: Final = 512
+GALLERIA_CONTRACT: Final = 1
 NODE_DOOR_PORT: Final = 4280
 NODE_DOOR_API_PREFIX: Final = 'ACC.NODE.API'
 NODE_SWITCH_USER: Final = 'switch'
@@ -193,6 +194,7 @@ class FrameReports(TypedDict):
 class GalleriaBirth(TypedDict):
     component: NotRequired[Literal['galleria']]
     version: str
+    contract: NotRequired[int | None]
     kinds: list[Literal['light', 'illuminance', 'colour-temperature']]
     connection: GalleriaConnection
 
@@ -614,6 +616,8 @@ _SCHEMAS: Final[dict[str, Any]] = {'AnsweredAsk': {'additionalProperties': False
  'GalleriaBirth': {'additionalProperties': False,
                    'properties': {'component': {'const': 'galleria', 'type': 'string'},
                                   'connection': {'$ref': 'GalleriaConnection'},
+                                  'contract': {'anyOf': [{'minimum': 1, 'type': 'integer'},
+                                                         {'type': 'null'}]},
                                   'kinds': {'items': {'enum': ['light', 'illuminance', 'colour-temperature'],
                                                       'type': 'string'},
                                             'maxItems': 8,

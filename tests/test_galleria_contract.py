@@ -145,6 +145,15 @@ def test_the_committed_contract_is_what_the_generator_writes() -> None:
     assert galleria_contract.main(["--check"]) == 0
 
 
+def test_what_the_two_sides_say_is_the_newest_numbered_contract() -> None:
+    """Mutation probe: change any key, cap or shape Galleria reads or writes -> fails until it has a number."""
+    digest = galleria_contract.contract_digest()
+    assert h.GALLERIA_CONTRACTS[-1] == digest, (
+        "what Galleria and Photo Wall say to each other changed: append this digest to "
+        f"contracts/home_assistant.py GALLERIA_CONTRACTS, replacing no released one: {digest}")
+    assert len(set(h.GALLERIA_CONTRACTS)) == h.GALLERIA_CONTRACT == contract.GALLERIA_CONTRACT
+
+
 def test_each_typed_dict_marks_what_its_schema_does_not_require_as_not_required() -> None:
     """A property with a default may be left out on the wire (a Frame report leaves `not_drawn` out while it
     is None): its TypedDict key is NotRequired, so a reader typed by it never takes it as always there."""

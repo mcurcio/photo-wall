@@ -19,7 +19,7 @@ type RefusedRow = RefusedReportView & { key: string; severity: null };
 
 /**
  * The Home Assistant settings page: when Central last heard Home Assistant's states; Galleria's
- * version beside Central's, with "Update Galleria" when it cannot send colour sensors yet; each
+ * version beside Central's, with "Update Galleria" when it is too old for this Central; each
  * light, illuminance and colour-temperature entity it published, by name with its entity id, with
  * what it reports and when it was last heard; and the newest states Central could not record, with
  * why. Which entity reports which room light, Sensor or colour sensor is picked on House › Lights.

@@ -29,7 +29,7 @@ def _view(galleria: dict, heard_at: int | None = HEARD) -> dict:
 
 VIEWS = {
     "current": _view(GALLERIA),
-    "cannot-send-colour": _view({**GALLERIA, "version": "0.39.0", "kinds": ["light", "illuminance"], "update": True}),
+    "too-old": _view({**GALLERIA, "version": "0.39.0", "update": True}),
     "old": _view(NO_BIRTH),
     "never-heard": _view(NO_BIRTH, heard_at=None),
 }
@@ -60,9 +60,9 @@ def test_galleria_s_version_says_when_central_heard_it(said):
     assert said["old"]["version"] == "Central 0.40.0"
 
 
-def test_the_update_line_tells_never_heard_old_and_cannot_send_colour_apart(said):
+def test_the_update_line_tells_never_heard_old_and_too_old_apart(said):
     assert said["current"]["update"] is None
-    assert said["cannot-send-colour"]["update"] == "Update Galleria in HACS: this version cannot send colour sensors yet"
-    assert said["old"]["update"] == "Galleria has not said its version, so it is older than this release: update it in HACS"
+    assert said["too-old"]["update"] == "Update Galleria in HACS: this version is too old for this Photo Wall"
+    assert said["old"]["update"] == "Galleria has not said its version, so it is too old for this Photo Wall: update it in HACS"
     assert said["never-heard"]["update"] == (
         "Galleria has not been heard from: install it in HACS and add it in Home Assistant (runbook: Connect Home Assistant)")

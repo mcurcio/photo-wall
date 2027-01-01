@@ -46,14 +46,14 @@ export function versionWords(galleria: GalleriaView, since: (epochSeconds: numbe
 
 /** What to do about Galleria, or null when nothing: Central judges `update`, the words are the
  * console's. Nothing heard from Home Assistant at all: install and connect it; states heard but no
- * version: an older Galleria, update it; a version that cannot send colour sensors: update it. */
+ * version: an older Galleria, update it; one built for an older contract than Central's: update it. */
 export function updateWords(view: HomeAssistantStatesView): string | null {
   if (!view.galleria.update) return null;
-  if (view.galleria.version !== null) return "Update Galleria in HACS: this version cannot send colour sensors yet";
+  if (view.galleria.version !== null) return "Update Galleria in HACS: this version is too old for this Photo Wall";
   if (view.heard_at === null) {
     return "Galleria has not been heard from: install it in HACS and add it in Home Assistant (runbook: Connect Home Assistant)";
   }
-  return "Galleria has not said its version, so it is older than this release: update it in HACS";
+  return "Galleria has not said its version, so it is too old for this Photo Wall: update it in HACS";
 }
 
 /** An entity's name as the page lists it: its friendly name, else its entity id. */

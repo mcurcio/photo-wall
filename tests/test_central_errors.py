@@ -39,7 +39,7 @@ from central.room_light.model import (
 )
 from central.room_light.views import DoubtView
 from central.version import RELEASE_ENV, central_version
-from contracts.home_assistant import GalleriaBirth, GalleriaConnection
+from contracts.home_assistant import GALLERIA_CONTRACT, GalleriaBirth, GalleriaConnection
 from contracts.node_impeded import Impeded, ImpededFrames
 from contracts.room_light import CentralWords
 
@@ -57,8 +57,8 @@ COLOUR_SENSORS = {"sky": ColourSensor(name="Sky", at=SKY)}
 UNREAD = Doubt(DoubtReason.CANT_READ, 100.0)
 
 
-def _birth(version: str) -> GalleriaBirth:
-    return GalleriaBirth(version=version, kinds=("light",), connection=GalleriaConnection(server="NHUB", client=1))
+def _birth(contract: int | None, version: str = "0.45.0") -> GalleriaBirth:
+    return GalleriaBirth(version=version, contract=contract, kinds=("light",), connection=GalleriaConnection(server="NHUB", client=1))
 
 
 class Advice:
@@ -93,35 +93,38 @@ def test_every_named_reference_in_doubt_with_its_lights_frames_and_what_to_do():
     assert in_doubt(LIGHTS, SENSORS, COLOUR_SENSORS, Facts(lights={}, readings={}, colours={}), naming, {}).in_doubt == ()
 
 
-@pytest.mark.parametrize("birth, central, advice", [
-    (None, "0.45.0", "update-galleria"),
-    (_birth("0.40.1"), "0.45.0", "update-galleria"),
-    (_birth("0.45.0"), "0.45.0", "matched"),
-    (_birth("v0.45.0"), "0.45.0", "matched"),
-    (_birth("0.46.0"), "0.45.0", "update-central"),
-    (_birth("0.45.0-rc.1"), "0.45.0", "update-galleria"),
-    (_birth("not a version"), "0.45.0", "update-galleria"),
+@pytest.mark.parametrize("birth, advice", [
+    (None, "update-galleria"),
+    (_birth(None), "update-galleria"),                       # from before contracts were numbered
+    (_birth(GALLERIA_CONTRACT), "matched"),
+    (_birth(GALLERIA_CONTRACT, version="99.0.0"), "matched"),   # the versions are each side's own
+    (_birth(GALLERIA_CONTRACT + 1), "update-central"),
 ])
-def test_which_side_to_update(birth, central, advice):
-    assert galleria_advice(birth, central) == advice
+def test_which_side_to_update(birth, advice):
+    assert galleria_advice(birth) == advice
+
+
+def test_an_older_contract_asks_to_update_galleria(monkeypatch):
+    monkeypatch.setattr("central.infra.home_assistant.advice.GALLERIA_CONTRACT", GALLERIA_CONTRACT + 1)
+    assert galleria_advice(_birth(GALLERIA_CONTRACT)) == "update-galleria"
 
 
 def test_settings_asks_to_update_galleria_by_the_same_rule():
-    """The kinds test is retired: a Galleria publishing every kind but older than Central is asked to update."""
+    """Never by version: a Galleria numbered far from Central is not asked to update."""
     assert galleria_view(None, "0.45.0").update is True
-    assert galleria_view((_birth("0.40.1"), 1.0), "0.45.0").update is True
-    assert galleria_view((_birth("0.45.0"), 1.0), "0.45.0").update is False
-    assert galleria_view((_birth("0.46.0"), 1.0), "0.45.0").update is False
+    assert galleria_view((_birth(None, version="0.45.0"), 1.0), "0.45.0").update is True
+    assert galleria_view((_birth(GALLERIA_CONTRACT, version="0.1.0"), 1.0), "0.45.0").update is False
+    assert galleria_view((_birth(GALLERIA_CONTRACT + 1), 1.0), "0.45.0").update is False
 
 
 def test_what_to_do_about_a_home_assistant_reference():
     births: list[GalleriaBirth | None] = [None]
-    advice = HomeAssistantAdvice(lambda: births[0], "0.45.0")
+    advice = HomeAssistantAdvice(lambda: births[0])
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == (
         "Update Galleria in Home Assistant (HACS) to its newest release")
-    births[0] = _birth("0.46.0")
+    births[0] = _birth(GALLERIA_CONTRACT + 1)
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Update Photo Wall (Central)"
-    births[0] = _birth("0.45.0")
+    births[0] = _birth(GALLERIA_CONTRACT)
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Photo Wall can't read this Galleria: report a bug"
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_TELL) == "Check light.family_room in Home Assistant"
     assert advice.what_to_do(FAMILY, DoubtReason.LINK_CLOSED) == "Check Home Assistant and its Galleria integration"

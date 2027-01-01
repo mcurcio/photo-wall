@@ -42,7 +42,7 @@ from central.room_light.model import (
     SensorRef,
     TypedColour,
 )
-from contracts.home_assistant import GalleriaBirth, GalleriaConnection
+from contracts.home_assistant import GALLERIA_CONTRACT, GalleriaBirth, GalleriaConnection
 from contracts.node_link import Pipe
 from contracts.room_light import (
     LIGHT_SENSOR_KEY,
@@ -391,7 +391,8 @@ def test_galleria_s_birth_reaches_the_settings_page(registry):
     lights.record_galleria_birth(GalleriaBirth(version="0.39.0", kinds=("light", "illuminance"), connection=_CONNECTION))
     old = settings.view().galleria
     assert (old.version, old.update) == ("0.39.0", True) and old.heard_at is not None
-    lights.record_galleria_birth(GalleriaBirth(version="0.41.0", kinds=("light", "illuminance", "colour-temperature"),
+    lights.record_galleria_birth(GalleriaBirth(version="0.41.0", contract=GALLERIA_CONTRACT,
+                                               kinds=("light", "illuminance", "colour-temperature"),
                                                connection=_CONNECTION))
     new = settings.view().galleria
     assert (new.version, new.kinds, new.update) == ("0.41.0", ("light", "illuminance", "colour-temperature"), False)

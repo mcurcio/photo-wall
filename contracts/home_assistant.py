@@ -9,7 +9,8 @@ light), illuminance and colour-temperature entity except the integration's own, 
 (re)connects or Central's hub names a new states epoch (contracts/central_api.py STATES_EPOCH_KEY).
 The key of a state is its entity id (`HOME_ASSISTANT_STATES_PREFIX + entity id`,
 contracts/central_api.py). One more key, GALLERIA_BIRTH_KEY (not an entity id: it has no dot), holds
-`GalleriaBirth`: Galleria's version, the entity kinds it publishes and the hub connection it
+`GalleriaBirth`: Galleria's version, the contract it was built with (GALLERIA_CONTRACT), the entity kinds
+it publishes and the hub connection it
 publishes on (`GalleriaConnection`), put at every (re)connect and with every publish of all states,
 so Central's Home Assistant page can say "update Galleria", and so Central's hub judges only the
 close of the connection Galleria's latest birth names: when it closes, every reference Home
@@ -56,6 +57,17 @@ GALLERIA_BIRTH_BYTES: Final = 512          # GalleriaBirth's largest encoding
 HUB_SERVER_ID_MAX: Final = 64              # a NATS server's id (its INFO `server_id`, 56 characters today)
 HOME_ASSISTANT_ENTITIES_MAX: Final = 1024  # the bucket keeps the newest this many entities' states
 GALLERIA_BIRTH_KEY: Final = "galleria"     # the bucket's one key that is not an entity id
+
+# Everything Galleria and Photo Wall say to each other, numbered. Galleria and Central have versions of
+# their own, so neither's version says whether the two fit: this number does (the rule that compares it is
+# central/infra/home_assistant/advice.py). One digest per contract, oldest first, each of what
+# scripts/galleria_contract.py `contract_digest` reads (every name, key, cap and shape, never its code). APPEND
+# the new digest when tests/test_galleria_contract.py prints one; never replace a released entry, or two
+# different contracts share a number.
+GALLERIA_CONTRACTS: Final = (
+    "2c8eeec1989641b51cf2114bbeb2e6cc4d5525654847fe54b12baeb12e326198",
+)
+GALLERIA_CONTRACT: Final = len(GALLERIA_CONTRACTS)
 
 EntityId = Annotated[str, Field(pattern=rf"^{ENTITY_ID_PATTERN}$", max_length=ENTITY_ID_MAX, title="EntityId")]
 # A switch: what Home Assistant can turn a display on and off with (decision 0065).
@@ -136,10 +148,12 @@ class GalleriaConnection(Model):
 
 class GalleriaBirth(Model):
     """Galleria as a component on Central's hub (GALLERIA_BIRTH_KEY): its version (its manifest's,
-    the release tag it came from), every entity kind it publishes, and the connection it is
+    the release tag it came from), the contract it was built with (GALLERIA_CONTRACT; None: a Galleria
+    from before contracts were numbered), every entity kind it publishes, and the connection it is
     published on (put again on every new connection)."""
     component: Literal["galleria"] = "galleria"
     version: Annotated[str, Field(min_length=1, max_length=VERSION_MAX)]
+    contract: int | None = Field(default=None, ge=1)
     kinds: tuple[EntityKind, ...] = Field(max_length=8)
     connection: GalleriaConnection
 
@@ -172,7 +186,8 @@ def decode_galleria_birth(raw: bytes) -> GalleriaBirth:
 
 
 __all__ = [
-    "ENTITY_ID_MAX", "ENTITY_ID_PATTERN", "GALLERIA_BIRTH_BYTES", "GALLERIA_BIRTH_KEY", "HOME_ASSISTANT_ENTITIES_MAX",
+    "ENTITY_ID_MAX", "ENTITY_ID_PATTERN", "GALLERIA_BIRTH_BYTES", "GALLERIA_BIRTH_KEY",
+    "GALLERIA_CONTRACT", "GALLERIA_CONTRACTS", "HOME_ASSISTANT_ENTITIES_MAX",
     "HOME_ASSISTANT_STATE_BYTES", "LEVEL_MAX", "NAME_MAX", "VERSION_MAX", "EntityId", "EntityKind", "EntityName", "SwitchId",
     "GalleriaBirth", "GalleriaConnection", "HUB_SERVER_ID_MAX", "HomeAssistantColour", "HomeAssistantColourTemperature", "HomeAssistantIlluminance",
     "HomeAssistantKelvin", "HomeAssistantLight", "HomeAssistantRgb", "HomeAssistantState", "HomeAssistantUnavailable",
