@@ -17,7 +17,12 @@ import pytest
 
 from central.kernel.assets import OriginLocator
 from central.kernel.handling import OriginRejected, OriginUnavailable
-from central.kernel.ports import NODE_RELEASE_INVALID, ReleaseOrigin, UpstreamVersion
+from central.kernel.ports import (
+    NODE_RELEASE_INVALID,
+    ReleaseOrigin,
+    RepositoryFile,
+    UpstreamVersion,
+)
 from central.origins.github import MAX_DOWNLOAD_BYTES, NODE_MANIFEST_MISSING, GitHubReleaseOrigin
 from contracts.node_release import NODE_RELEASE_MANIFEST
 
@@ -613,3 +618,36 @@ def test_from_env_api_base_reaches_the_wire(base):
 def test_from_env_invalid_api_base_is_refused_at_construction(base):
     with pytest.raises(ValueError, match="invalid_api_base"):
         GitHubReleaseOrigin.from_env({"PHOTO_WALL_RELEASE_API_BASE": base})
+
+
+# -- one file of the repository ---------------------------------------------------
+
+
+def _read_file(handle, **kwargs):
+    gateway = GitHubReleaseOrigin(REPO, transport=httpx.MockTransport(handle))
+    return asyncio.run(gateway.read_file("central/a file.json", **{"etag": None, "max_bytes": 10, **kwargs}))
+
+
+def test_a_file_is_read_raw_from_the_default_branch_with_its_etag():
+    asked = []
+
+    def handle(request):
+        asked.append(request)
+        return httpx.Response(200, content=b"{}", headers={"ETag": '"1"'})
+
+    assert _read_file(handle, etag='"0"') == RepositoryFile(b"{}", '"1"')
+    assert asked[0].url.raw_path == f"/repos/{REPO}/contents/central/a%20file.json".encode()
+    assert asked[0].headers["Accept"] == "application/vnd.github.raw+json" and asked[0].headers["If-None-Match"] == '"0"'
+
+
+def test_a_file_unchanged_since_its_etag_is_none():
+    assert _read_file(lambda _: httpx.Response(304), etag='"1"') is None
+
+
+@pytest.mark.parametrize(("status", "body", "error"), [
+    (404, b"", OriginRejected("file_rejected")), (403, b"", OriginUnavailable("rate_limited")),
+    (502, b"", OriginUnavailable("origin_error")), (304, b"", OriginUnavailable("origin_error")),
+    (200, b"x" * 11, OriginRejected("file_invalid"))])
+def test_a_file_that_cant_be_read_says_why(status, body, error):
+    with pytest.raises(type(error), match=str(error)):
+        _read_file(lambda _: httpx.Response(status, content=body))

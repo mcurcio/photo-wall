@@ -39,6 +39,14 @@ jobs:
       - run: .venv/bin/python -m ruff check .
       - run: .venv/bin/lint-imports
       - run: python scripts/check_docs.py
+      # A setup file whose words changed has a higher number, or no Central would offer them (0066 §6).
+      - run: .venv/bin/python -m scripts.check_setup_file
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          .venv/bin/python -m scripts.check_setup_file --since "$BASE_SHA"
       # The console's static checks (console design system S2, S3, types) and its catalog.
       - uses: ./.github/actions/console-bundle
       - run: npm --prefix central/console run typecheck

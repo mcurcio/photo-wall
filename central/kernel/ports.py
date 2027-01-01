@@ -236,6 +236,20 @@ class ReleaseListing:
             raise ValueError("unchanged_with_releases")
 
 
+@dataclass(frozen=True, slots=True)
+class RepositoryFile:
+    """A file as it is on the repository's default branch now."""
+    body: bytes
+    etag: str | None
+
+
+class RepositoryFiles(Protocol):
+    """Reads one file of the repository the releases come from. None: unchanged since `etag`. Raises
+    `OriginUnavailable` (retry later) or `OriginRejected`; never answers part of a file."""
+
+    async def read_file(self, path: str, *, etag: str | None, max_bytes: int) -> RepositoryFile | None: ...
+
+
 class ReleaseOrigin(Protocol):
     async def list_releases(self, *, etag: str | None) -> ReleaseListing: ...
 

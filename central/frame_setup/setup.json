@@ -1,5 +1,6 @@
 {
-  "number": 1,
+  "number": 2,
+  "news": "The first steps of this toolbox.",
   "tools": {
     "tv-settings": {"name": "The TV's settings", "about": "A checklist for the remote", "done": "The TV's settings are done."},
     "black": {"name": "Black", "about": "Can you see the darkest squares?", "done": "Black is set."},

@@ -22,7 +22,7 @@ from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.frame_setup.flow import Answer, Sitting, paper_light
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import Ask, StepId, ToolId
-from central.frame_setup.views import HoldChange, SetupAnswer, SetupOpen
+from central.frame_setup.views import HoldChange, SetupAnswer, SetupOpen, StepsView
 from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.display_setup_store import PgDisplaySetup
 from central.infra.display_store import PgPictureSessions, write_picture
@@ -30,6 +30,8 @@ from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
 from central.infra.frame_setup_store import PgFrameSetup
 from central.infra.picture_columns import PICTURE_COLUMNS, stored_picture
 from central.infra.room_light_store import PgRoomLights
+from central.infra.setup_file_store import PgSetupFiles, PgSetupSteps
+from central.infra.transactions import PgTransactions
 from central.room_light.model import LightStated, ReportedLight, ReporterRef, TypedColour
 from contracts.light_physics import luminance
 from contracts.node_kept_pictures import KEPT_PICTURES_KEY, decode_kept_pictures
@@ -72,7 +74,7 @@ class Evening:
         self.say(self.levels)
         self.sampled = 0
         self.store = PgFrameSetup(registry.db, registry, lighting=PgFrameLighting(LUT_RECIPE_ID),
-                                  lamps_source="home-assistant", daylight_source=DAYLIGHT_SOURCE, daylight=self._sampled, file=built_in(),
+                                  lamps_source="home-assistant", daylight_source=DAYLIGHT_SOURCE, daylight=self._sampled, files=PgSetupFiles(built_in()),
                                   version="0.99.0")
 
     @staticmethod
@@ -429,3 +431,96 @@ def test_an_ending_says_what_it_means_and_where_it_leads(registry):
     view = home.run(ToolId.DIFFERENCE, until=lambda view: view.sitting.step.step is StepId.DIFFERENCE)
     view = home.press(view, Answer(choice="more"))
     assert view.ended.next is ToolId.LAMPS and built_in().endings["first-evening"] not in view.ended.words
+
+
+# ---- The setup file ----
+
+def _find(registry, number: int, **over) -> None:
+    """The media worker's look found this file."""
+    document = {"number": number, "news": f"News of {number}.", **over}
+    with PgTransactions(registry.db).begin() as tx:
+        PgSetupFiles(built_in()).found_within(tx, document, etag='"x"', now=100.0 + number)
+
+
+def _named(name: str) -> dict:
+    return {"tools": {"black": {"name": name, "about": "Look."}}}
+
+
+def _black(view) -> str:
+    return next(tool.name for tool in view.tools if tool.tool is ToolId.BLACK)
+
+
+def test_newer_steps_are_offered_taken_and_undone_at_every_frame(registry):
+    home, own = Evening(registry), built_in().number
+    steps = PgSetupSteps(registry.db, PgSetupFiles(built_in()))
+    was = _black(home.store.view(FRAME))
+    assert home.store.view(FRAME).steps.newer is None
+    _find(registry, own + 1, **_named("Darkest"))
+    offered = home.store.view(FRAME)
+    assert _black(offered) == was and (offered.steps.number, offered.steps.since) == (own, None), "found is not used"
+    assert (offered.steps.newer.number, offered.steps.newer.news, offered.steps.newer.partly) == (own + 1, f"News of {own + 1}.", False)
+    assert _refused(lambda: steps.use(own + 2, by="console")) == ("steps_changed", 409)
+    taken = steps.use(own + 1, by="console")
+    assert taken == steps.use(own + 1, by="console") and taken.number == own + 1 and taken.since and taken.newer is None
+    assert len(_sql(registry, "SELECT 1 AS x FROM setup_file_uses")) == 1, "pressed twice, once"
+    assert _black(home.store.view(FRAME)) == "Darkest"
+
+    _find(registry, own + 2, **_named("Darker still"), steps={"sun-dial": {}})
+    assert home.store.view(FRAME).steps.newer.partly
+    steps.use(own + 2, by="console")
+    assert _refused(lambda: steps.go_back(own + 1, by="console")) == ("steps_changed", 409)
+    assert steps.go_back(own + 2, by="console").number == own + 1
+    assert _black(home.store.view(FRAME)) == "Darkest"
+    back = steps.go_back(own + 1, by="console")
+    assert (back.number, back.since, back.newer.number) == (own, None, own + 2), "it is offered again"
+    assert _black(home.store.view(FRAME)) == was
+    assert _refused(lambda: steps.go_back(own, by="console")) == ("steps_changed", 409), "the built-in steps stay"
+
+
+def test_an_upgrade_with_a_higher_number_wins_over_the_steps_taken(registry):
+    home, own = Evening(registry), built_in().number
+    _find(registry, own + 1, **_named("Darkest"))
+    PgSetupSteps(registry.db, PgSetupFiles(built_in())).use(own + 1, by="console")
+    upgraded = PgSetupFiles(built_in().model_copy(update={"number": own + 1}))
+    with registry.db.read_snapshot() as conn:
+        assert upgraded.in_use_in(conn).tools == built_in().tools
+        assert upgraded.view_in(conn) == StepsView(number=own + 1, since=None, newer=None)
+    assert _black(home.store.view(FRAME)) == "Darkest"
+
+
+def test_a_file_that_says_nothing_new_is_not_offered(registry):
+    home = Evening(registry)
+    _find(registry, built_in().number + 1)
+    assert home.store.view(FRAME).steps.newer is None
+
+
+def test_an_open_tool_keeps_its_words_and_its_matches_say_which(registry):
+    home, own = Evening(registry), built_in().number
+    steps = PgSetupSteps(registry.db, PgSetupFiles(built_in()))
+    title = built_in().steps[StepId.BAND].title
+    band = built_in().steps[StepId.BAND].model_dump(mode="json")
+    _find(registry, own + 1, steps={"band": {**band, "title": "Is it even?"}})
+    view = home.run(ToolId.GREY_BAND, until=lambda view: view.sitting.step.step is StepId.BAND)
+    steps.use(own + 1, by="console")
+    here = home.store.here(FRAME, view.sitting.sitting_id, by="console")
+    assert here.sitting.step.title == title and here.steps.number == own + 1
+    assert home.press(here).sitting is None
+    assert {row["file_number"] for row in _sql(registry, "SELECT file_number FROM setup_matches WHERE kind='steady' OR tool='grey-band'")} == {own}
+    view = home.run(ToolId.GREY_BAND, until=lambda view: view.sitting.step.step is StepId.BAND)
+    assert view.sitting.step.title == "Is it even?"
+    steps.go_back(own + 1, by="console")
+    assert home.store.here(FRAME, view.sitting.sitting_id, by="console").sitting.step.title == "Is it even?"
+    home.press(view)
+    assert own + 1 in {row["file_number"] for row in _sql(registry, "SELECT file_number FROM setup_matches")}
+
+
+def test_the_two_routes_answer_the_steps_and_refuse_by_name(registry):
+    own = built_in().number
+    _find(registry, own + 1, **_named("Darkest"))
+    with _client(registry) as client:
+        assert client.post("/v1/operator/setup-steps/use", json={"number": own + 1}).status_code == 401
+        taken = client.post("/v1/operator/setup-steps/use", headers=AUTH, json={"number": own + 1})
+        assert taken.status_code == 200 and taken.json()["number"] == own + 1
+        again = client.post("/v1/operator/setup-steps/go-back", headers=AUTH, json={"number": own})
+        assert (again.status_code, again.json()) == (409, {"error": "steps_changed"})
+        assert client.post("/v1/operator/setup-steps/go-back", headers=AUTH, json={"number": own + 1}).json()["number"] == own

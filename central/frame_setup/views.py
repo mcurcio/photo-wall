@@ -23,7 +23,7 @@ from central.frame_setup.flow import (
 from central.frame_setup.model import House, LineSaid, SettingsSeen, reach_said
 from central.frame_setup.pad import Closeness
 from central.frame_setup.samples import Sketch, sketch
-from central.frame_setup.setup_file import Cause, SetupFile, controls_of, filled
+from central.frame_setup.setup_file import Cause, FileNumber, SetupFile, controls_of, filled
 from central.frame_setup.tools import (
     ENDINGS,
     FIRST_EVENING,
@@ -58,6 +58,7 @@ class SetupRefusal(StrEnum):
     TOO_LIGHT = "too_light"
     NO_SUN = "no_sun"
     NO_DAYLIGHT = "no_daylight"
+    STEPS_CHANGED = "steps_changed"        # another file was found, or used, meanwhile
     LIGHTS_REFUSED = "lights_refused"      # more lights than a Frame takes, or one removed meanwhile
 
 
@@ -81,6 +82,11 @@ class SetupAnswer(Model):
 class SetupHere(Model):
     """POST …/setup/here (the open page, each second) and …/setup/stop."""
     sitting_id: UUID
+
+
+class StepsChange(Model):
+    """POST /v1/operator/setup-steps/use and …/go-back: the setup file the console showed, by its number."""
+    number: FileNumber
 
 
 class HoldChange(Model):
@@ -190,6 +196,22 @@ class EndedView(Model):
     next: ToolId | None
 
 
+class NewStepsView(Model):
+    """A newer setup file, found and not used yet. `partly`: some of it is for a newer Central, and keeps its
+    words here."""
+    number: int
+    news: str
+    partly: bool
+
+
+class StepsView(Model):
+    """The setup file in use, the same for every Frame. `since`: when a person took it, which "Go back" undoes;
+    None: it came with Central."""
+    number: int
+    since: float | None
+    newer: NewStepsView | None
+
+
 class SetupView(Model):
     """A Frame's setup: every tool, and the one the first evening goes on with (`next`; None: it is done).
     `ended`: in the answer that ended a tool, how."""
@@ -204,6 +226,7 @@ class SetupView(Model):
     sitting: SittingView | None
     hold: HoldView | None
     ended: EndedView | None = None
+    steps: StepsView | None = None
 
 
 def tools_view(house: House, file: SetupFile) -> tuple[SetupToolView, ...]:
@@ -305,7 +328,7 @@ def no_display_view(frame_id: str) -> SetupView:
 
 
 def setup_view(frame_id: str, display_name: str | None, house: House, file: SetupFile, *, sitting: SittingView | None,
-               hold: Hold | None, ended: EndedView | None = None) -> SetupView:
+               hold: Hold | None, ended: EndedView | None = None, steps: StepsView | None = None) -> SetupView:
     known = facts(house)
     worked, path = known.worked, file.paths[FIRST_EVENING]
     return SetupView(
@@ -314,9 +337,9 @@ def setup_view(frame_id: str, display_name: str | None, house: House, file: Setu
         room_off=worked is not None and worked.room is not None and worked.room.failed,
         unproved=worked is not None and worked.state.unchecked, sitting=sitting,
         hold=None if hold is None or hold.until <= house.now else HoldView(
-            brighter=hold.brighter, warmer=hold.warmer, until=hold.until), ended=ended)
+            brighter=hold.brighter, warmer=hold.warmer, until=hold.until), ended=ended, steps=steps)
 
 
-__all__ = ["ButtonView", "ChecklistLineView", "EndedView", "HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView",
-           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "ended_view", "no_display_view",
+__all__ = ["ButtonView", "ChecklistLineView", "EndedView", "HoldChange", "HoldView", "NewStepsView", "SetupAnswer", "SetupHere", "SetupLightView",
+           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "StepsChange", "StepsView", "WaitingLight", "ended_view", "no_display_view",
            "setup_view", "sitting_view", "step_view", "tools_view"]

@@ -26,6 +26,7 @@ from central.kernel.job_types import (
     RescueStalledJobs,
     RestartPlayer,
     SyncReleases,
+    SyncSetupFile,
 )
 from central.kernel.jobs import Job
 
@@ -78,6 +79,11 @@ class RescueStub:
         return None
 
 
+class SyncSetupFileStub:
+    async def handle(self, job: SyncSetupFile) -> None:
+        return None
+
+
 class PurgeStub:
     async def handle(self, job: PurgeFinishedJobs) -> None:
         return None
@@ -95,7 +101,7 @@ class RestartPlayerStub:
 
 def catalog_stubs() -> list[Any]:
     return [FetchOsImageStub(), FetchSealedEnvironmentStub(),
-            FetchLibraryThumbnailStub(), PrepareMediaStub(), SyncReleasesStub(),
+            FetchLibraryThumbnailStub(), PrepareMediaStub(), SyncReleasesStub(), SyncSetupFileStub(),
             PrefetchStub(), MaintainCacheStub(), RescueStub(), PurgeStub(), RebootPiStub(),
             RestartPlayerStub()]
 

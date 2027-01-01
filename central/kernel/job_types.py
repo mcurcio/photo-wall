@@ -62,6 +62,11 @@ class SyncReleases(Job[None], name="releases.sync",
     pass
 
 
+class SyncSetupFile(Job[None], name="setup_file.sync",
+                    delivery=Delivery(queue=QueueName.FETCH, every=timedelta(minutes=15))):
+    """Look for a newer setup file (`central/frame_setup/sync.py`, decision 0066 §6)."""
+
+
 class Prefetch(Job[None], name="assets.prefetch",
                delivery=Delivery(queue=QueueName.UPKEEP, every=timedelta(minutes=5))):
     pass
@@ -123,5 +128,5 @@ AssetJob: TypeAlias = (FetchOsImage | FetchSealedEnvironment | FetchLibraryThumb
                        | PrepareMedia)
 CATALOG: Final[tuple[type[Job[Any]], ...]] = (
     FetchOsImage, FetchSealedEnvironment, FetchLibraryThumbnail, PrepareMedia,
-    SyncReleases, Prefetch, MaintainCache, RescueStalledJobs, PurgeFinishedJobs, RebootPi,
+    SyncReleases, SyncSetupFile, Prefetch, MaintainCache, RescueStalledJobs, PurgeFinishedJobs, RebootPi,
     RestartPlayer)

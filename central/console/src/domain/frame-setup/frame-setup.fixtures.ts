@@ -41,7 +41,7 @@ export const NEW: SetupView = {
   frame_id: "lobby", display_name: "Samsung QN43Q8F", tools: tools({ lamps: { done: 0, of: 4 }, daylight: BY_DAY }),
   first_evening: ["tv-settings", "black", "grey-band", "holds", "brightness", "greys", "difference"],
   next: "tv-settings", lights: LIGHTS.map((each) => ({ ...each, reaches: null, matched_at: null, closeness: null })),
-  room_off: false, unproved: false, sitting: null, hold: null, ended: null,
+  room_off: false, unproved: false, sitting: null, hold: null, ended: null, steps: { number: 2, since: null, newer: null },
 };
 export const PARTLY: SetupView = {
   ...NEW, lights: LIGHTS, next: "greys",

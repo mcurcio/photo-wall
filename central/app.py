@@ -96,6 +96,7 @@ from central.infra.power_store import PgPower
 from central.infra.problem_store import PgProblems, ProblemRetention
 from central.infra.problem_watch import ProblemWatch
 from central.infra.room_light_store import PgRoomLights
+from central.infra.setup_file_store import PgSetupFiles, PgSetupSteps
 from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
 from central.infra.tuning_history_store import PgTuningHistory
@@ -1071,9 +1072,10 @@ def create_app(
     mount_display_setup_routes(app, admin=admin, store=display_setup,
                                runner=DisplaySetupRunner(db, pictures, display_setup,
                                                                   lamps_source=home_assistant_references.SOURCE))
-    mount_frame_setup_routes(app, admin=admin, store=PgFrameSetup(
+    setup_files = PgSetupFiles(built_in())
+    mount_frame_setup_routes(app, admin=admin, steps=PgSetupSteps(db, setup_files), store=PgFrameSetup(
         db, registry, lighting=PgFrameLighting(LUT_RECIPE_ID), lamps_source=home_assistant_references.SOURCE,
-        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record, file=built_in(), version=version))
+        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record, files=setup_files, version=version))
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
     mount_calibration_target_routes(app, admin=admin)
     mount_paper_profile_routes(app, admin=admin, player=player,

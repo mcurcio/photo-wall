@@ -838,7 +838,7 @@ Any tool opens at any time, in any order ([0066](decisions/0066-setup-as-a-toolb
 
 Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. The values follow from all of them, so do not correct a value in the database: withdraw the match or make it again. Each row says which tool, which Central and which setup file it was made with.
 
-**To change what a step says,** a TV's name for a control, the checklist or a sample picture: edit `central/frame_setup/setup.json` and raise its `number`. `pytest tests/test_frame_setup_file.py` checks it. It reaches the house with the next release of Central.
+**To change what a step says,** a TV's name for a control, the checklist or a sample picture: edit `central/frame_setup/setup.json`, raise its `number` and say what is new in `news`. `python -m scripts.check_setup_file --since main` checks it, as CI does. Once merged it needs no release: within 15 minutes of the merge the Frame's setup shows **New steps** and its news; **Use the new steps** uses them at every Frame, and **Go back to the steps before** undoes that. A tool that is open keeps its words.
 
 | What you see | Why | What to do |
 |---|---|---|
@@ -847,6 +847,8 @@ Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. T
 | "The TV's light or signal may have changed since" or "Made before the TV changed" | The matches belong to another setting of the TV; they stay in use | One card match: **Tonight's room** |
 | "The lamps do not add up" | The lamps matched one by one do not make the lamps together | Do **Greys**, then **Tonight's room** again; no value was changed |
 | "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this one** |
+| "Some of it needs a newer Central" | The new file has steps, or parts of steps, for a later release | Use the rest now; upgrade Central for those |
+| **New steps** never shows after a merge | The worker can't read GitHub, the number was not raised, or nothing in the file differs here | The media worker's log for `setup_file.sync` and `central.frame_setup.sync` |
 | A tool says "After dark" | Lamps can't be told from daylight | Come back after dark |
 | Lamps stay as a step left them | Central stopped mid-step | Galleria gives them back when the ask runs out (10 minutes at most) |
 | Every picture on a Pi went neutral after an upgrade | Central or that Pi is older than display line schema 14 | Upgrade every Pi, then Central |

@@ -1,7 +1,7 @@
 """The setup file (decision 0066): what every step of a Frame's setup says, what each TV calls its controls,
 the TV's checklist, the sample pictures and the paths, as data. What each answer leads to is flow.py's.
 
-`built_in()` is the file Central ships (setup.json). `step_problem` and `path_problem` are the checks each
+`built_in()` is the file Central ships (setup.json); newer.py takes a newer one over it. `step_problem` and `path_problem` are the checks each
 entry passes by itself, so that one bad entry never costs the others. Pure but for reading that one file.
 """
 from __future__ import annotations
@@ -71,14 +71,20 @@ class TvNames(Model):
     controls: dict[ControlId, Control]
 
 
+FileNumber = Annotated[int, Field(ge=1, le=2_000_000_000)]
+Checklist = Annotated[tuple[ChecklistLine, ...], Field(min_length=1, max_length=32)]
+Tvs = Annotated[tuple[TvNames, ...], Field(min_length=1)]
+
+
 class SetupFile(Model):
-    """`number` goes up with every change. `endings`: what each way a tool can end means (tools.py `ENDINGS`)."""
-    number: int = Field(ge=1)
+    """`number` goes up with every change; `news` says what changed, to the person offered it. `endings`: what each way a tool can end means (tools.py `ENDINGS`)."""
+    number: FileNumber
+    news: Words
     tools: dict[ToolId, ToolWords]
     steps: dict[StepId, StepWords]
     endings: dict[str, Words]
-    checklist: Annotated[tuple[ChecklistLine, ...], Field(min_length=1, max_length=32)]
-    tvs: Annotated[tuple[TvNames, ...], Field(min_length=1)]
+    checklist: Checklist
+    tvs: Tvs
     paths: dict[str, tuple[ToolId, ...]]
 
 
@@ -165,5 +171,5 @@ def filled(text: str, slots: Mapping[str, str], controls: Mapping[str, Control])
     return SLOT.sub(value, text)
 
 
-__all__ = ["Cause", "ChecklistLine", "Control", "Sample", "SetupFile", "StepWords", "ToolWords", "TvNames", "built_in",
+__all__ = ["Cause", "Checklist", "ChecklistLine", "Control", "FileNumber", "Sample", "SetupFile", "StepWords", "ToolWords", "TvNames", "Tvs", "Words", "built_in",
            "common_controls", "controls_of", "file_problems", "filled", "path_problem", "step_problem"]

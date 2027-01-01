@@ -534,6 +534,12 @@ export interface NeverShowRequest {
   request_id: string;
 }
 
+export interface NewStepsView {
+  news: string;
+  number: number;
+  partly: boolean;
+}
+
 export interface NoPictureView {
   layer: FaultLayer;
   overdue: boolean;
@@ -1129,6 +1135,7 @@ export interface SetupView {
   next: ToolId | null;
   room_off: boolean;
   sitting: SittingView | null;
+  steps?: StepsView | null;
   tools: SetupToolView[];
   unproved: boolean;
 }
@@ -1246,6 +1253,16 @@ export interface StepView {
   outcome: string | null;
   state: string;
   step: string;
+}
+
+export interface StepsChange {
+  number: number;
+}
+
+export interface StepsView {
+  newer: NewStepsView | null;
+  number: number;
+  since: number | null;
 }
 
 export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch" | "drawing";
@@ -2000,6 +2017,13 @@ export const LIMITS = {
       minimum: 1000,
     },
   },
+  StepsChange: {
+    number: {
+      integer: true,
+      maximum: 2000000000,
+      minimum: 1,
+    },
+  },
   Tint: {
     blue: {
       maximum: 2,
@@ -2241,6 +2265,7 @@ export const REFUSALS = {
     "too_light",
     "no_sun",
     "no_daylight",
+    "steps_changed",
     "lights_refused",
   ],
   ShowNowRefusal: [

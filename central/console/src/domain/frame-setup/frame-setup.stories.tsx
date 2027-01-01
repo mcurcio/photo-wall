@@ -6,7 +6,7 @@ import { BY_DAYLIGHT, EVENING, FINISHED, MIXED, NEW, PARTLY, SITTING } from "./f
 const meta = {
   title: "Domain/FrameSetup",
   component: FrameSetup,
-  args: { name: "Lobby", view: PARTLY, busy: false, problem: null, ended: null, now: EVENING, onOpen: () => {}, onCarryOn: () => {}, onHold: () => {} },
+  args: { name: "Lobby", view: PARTLY, busy: false, problem: null, ended: null, now: EVENING, onOpen: () => {}, onCarryOn: () => {}, onHold: () => {}, onSteps: () => {} },
 } satisfies Meta<typeof FrameSetup>;
 
 export default meta;
@@ -34,6 +34,13 @@ export const Unproved: Story = { args: { view: { ...FINISHED, unproved: true } }
 export const CarryOn: Story = { args: { view: { ...PARTLY, sitting: { ...SITTING, tool: "lamps" } } } };
 /** "Just for now" is in force. */
 export const Held: Story = { args: { view: { ...PARTLY, hold: { brighter: -1, warmer: 0, until: EVENING + 11 * 3600 } } } };
+const NEWER = { number: 3, news: "Clearer words for the grey band, and menu names for LG TVs.", partly: false };
+/** Newer steps were found: what they bring, and one button. */
+export const NewSteps: Story = { args: { view: { ...PARTLY, steps: { number: 2, since: null, newer: NEWER } } } };
+/** Some of them are for a newer Central, and the steps in use were taken by hand: both are said. */
+export const NewStepsPartly: Story = { args: { view: { ...PARTLY, steps: { number: 3, since: EVENING - 26 * 3600, newer: { ...NEWER, number: 4, partly: true } } } } };
+/** Newer steps are in use: the way back. */
+export const StepsTaken: Story = { args: { view: { ...PARTLY, steps: { number: 3, since: EVENING - 600, newer: null } } } };
 /** Lamps by day: it says when to come back. */
 export const TooLight: Story = { args: { problem: "too_light" } };
 /** No TV seen on the Frame. */

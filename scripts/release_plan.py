@@ -362,7 +362,7 @@ NOT_SHIPPED: Final = (
     # byte changes; the suites whose jobs use it list it, so a change to it runs them.
     ".github/actions/docker-hub-mirror/action.yml",
     # Development, documentation and test-harness tooling; no build reads these.
-    "scripts/boot_time_fixture.py", "scripts/check_docs.py",
+    "scripts/boot_time_fixture.py", "scripts/check_docs.py", "scripts/check_setup_file.py",
     "scripts/configure.py", "scripts/container_build.py", "scripts/demo_wall.py",
     "scripts/node_rollout_image_check.py",
     "scripts/harness_bundle.py", "scripts/harness_failure.py",
@@ -411,8 +411,14 @@ def pyproject_digest(text: str | None) -> str | None:
     return hashlib.sha256(json.dumps(tables, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def setup_file_digest(text: str | None) -> str | None:
+    """The same for every setup file there is: Central takes a newer one from the default branch by itself
+    (decision 0066 §6), so new words need no release, and the next release ships them."""
+    return None if text is None else "a setup file"
+
+
 DIGESTED: Final[Mapping[str, Callable[[str | None], str | None]]] = {
-    "pyproject.toml": pyproject_digest}
+    "pyproject.toml": pyproject_digest, "central/frame_setup/setup.json": setup_file_digest}
 
 
 # --- the pipeline's jobs -----------------------------------------------------------------------

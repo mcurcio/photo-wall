@@ -19,6 +19,7 @@ from scripts.module_closure import first_party_packages
 from scripts.release_plan import (
     ALWAYS_JOBS,
     BUILD_JOBS,
+    DIGESTED,
     DOCKERFILE,
     NOT_SHIPPED,
     PACKAGES,
@@ -449,6 +450,12 @@ def test_pyproject_counts_only_through_its_build_tables():
         assert different != text and pyproject_digest(different) != digest
     with pytest.raises(PlanError, match="not valid TOML"):
         pyproject_digest("[project\n")
+
+
+def test_new_words_in_the_setup_file_alone_are_no_release():
+    path = "central/frame_setup/setup.json"
+    assert claimed_by(path), "the next release ships it"
+    assert DIGESTED[path]("one") == DIGESTED[path]("other") != DIGESTED[path](None)
 
 
 def test_how_a_release_is_written_is_unshipped_and_what_it_contains_is_release_assets():

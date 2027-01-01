@@ -10,7 +10,10 @@ asks twice:
 | POST | /v1/operator/frames/{frame_id}/setup/here | SetupHere | |
 | POST | /v1/operator/frames/{frame_id}/setup/stop | SetupHere | |
 | PUT | /v1/operator/frames/{frame_id}/setup/hold | HoldChange | 409 no_display, no_screen, setup_open |
+| POST | /v1/operator/setup-steps/use | StepsChange | 409 steps_changed |
+| POST | /v1/operator/setup-steps/go-back | StepsChange | 409 steps_changed |
 
+The last two change the words every Frame's setup uses (decision 0066 §6), and answer the StepsView.
 DisplayRefused answers {"error": code} (the handler `mount_display_routes` declares).
 """
 from __future__ import annotations
@@ -20,15 +23,25 @@ from typing import Any, Final
 from fastapi import Depends, FastAPI
 
 from central.actor import Actor
-from central.frame_setup.views import HoldChange, SetupAnswer, SetupHere, SetupOpen, SetupView
+from central.frame_setup.views import (
+    HoldChange,
+    SetupAnswer,
+    SetupHere,
+    SetupOpen,
+    SetupView,
+    StepsChange,
+    StepsView,
+)
 from central.infra.frame_setup_store import PgFrameSetup
+from central.infra.setup_file_store import PgSetupSteps
 from central.operator_auth import OPERATOR_PREFIX
 from contracts.models import Identifier
 
 SETUP: Final = OPERATOR_PREFIX + "frames/{frame_id}/setup"
+STEPS: Final = OPERATOR_PREFIX + "setup-steps"
 
 
-def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup) -> None:
+def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup, steps: PgSetupSteps) -> None:
     @app.get(SETUP, dependencies=[Depends(admin)], response_model=SetupView)
     def setup(frame_id: Identifier) -> SetupView:
         return store.view(frame_id)
@@ -52,6 +65,14 @@ def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup) -
     @app.put(SETUP + "/hold", dependencies=[Depends(admin)], response_model=SetupView)
     def hold(frame_id: Identifier, request: HoldChange, by: Actor = Depends(admin)) -> SetupView:
         return store.hold(frame_id, request, by=by)
+
+    @app.post(STEPS + "/use", dependencies=[Depends(admin)], response_model=StepsView)
+    def use_steps(request: StepsChange, by: Actor = Depends(admin)) -> StepsView:
+        return steps.use(request.number, by=by)
+
+    @app.post(STEPS + "/go-back", dependencies=[Depends(admin)], response_model=StepsView)
+    def go_back(request: StepsChange, by: Actor = Depends(admin)) -> StepsView:
+        return steps.go_back(request.number, by=by)
 
 
 __all__ = ["mount_frame_setup_routes"]

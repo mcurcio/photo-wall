@@ -60,10 +60,27 @@ Shadows and See the difference move the result by small steps (`TRIM_KELVIN`, an
 
 Each entry is checked by itself (every answer has a button, every slot can be filled, every test picture has a right sample, a path starts with the TV). The tests refuse a built-in file that fails. Each match records the tool, Central's version and the file's number. The Pi never sees the file.
 
+### 6. A newer file, without a release
+
+| Step | What happens | Where |
+|---|---|---|
+| Written | A pull request changes `setup.json`, raises its `number` and says in `news` what is new. A change to that file alone makes no release | `scripts/check_setup_file.py`, `scripts/release_plan.py` `DIGESTED` |
+| Found | Every 15 minutes the media worker reads the file on the default branch of the repository the releases come from, and keeps it as written. One that is no setup file is logged, and the one found before stays | job `setup_file.sync`, `frame_setup/sync.py` |
+| Offered | The setup shows its `news` and **Use the new steps**, once its number is higher and something in it differs | `infra/setup_file_store.py` |
+| Used | From that press, at every Frame. **Go back** undoes the newest press | `setup_file_uses` |
+
+- **Each entry stands or falls by itself** (`newer.py`): one that this Central does not know, or that fails a check, leaves the built-in entry in place, and the setup says that some of it needs a newer Central. A step whose meaning changes gets a new id. The checklist is one entry, and so are the TV names.
+- **The higher number wins,** so after an upgrade an old file never covers newer built-in words.
+- **A tool in use keeps the file it opened with,** and its matches record that one.
+- **Nobody is asked to trust it blindly:** a file changes words and their order only. No value, no test picture and no consequence of an answer is in it.
+
 ## What it gives up, leaves uncovered and defers
 
 - **The compiler no longer proves that a step has words;** the checks above do. A file can pass them and read badly.
-- **A newer file without a release** is the next change. Until then the file ships inside Central.
+- **A newer file is taken by a person,** never by itself: the words under somebody's hands do not change unasked.
+- **The news is the newest file's only.** Someone who skipped two files reads what the last one brought.
+- **Two pull requests that both change the file** conflict on its number, which is the point: the second takes the next one.
+- **A Central with no way to GitHub** keeps the file it has, and a failed look shows only in the worker's log and its failed jobs.
 - **Shadows and See the difference use the photo that is showing,** not pictures chosen for the purpose: a Scene with no dark photo tells little.
 - **Sample pictures exaggerate.** A phone can't show a 1 % step; they show the shape of a fault, never its size.
 - **English only.**

@@ -24,6 +24,7 @@ export const SETUP_REFUSAL_WORDS: Record<SetupRefusal, string> = {
   too_light: "It is still light outside. This one needs the dark: come back this evening.",
   no_sun: "The sun is down. Come back while it is up.",
   no_daylight: "No daylight is set for this room yet. Add a window light under House, Lights.",
+  steps_changed: "The steps changed meanwhile. Here is how they stand now.",
   lights_refused: "Photo Wall could not keep that light: this Frame has as many lights as it takes, or a light was removed.",
 };
 
@@ -93,6 +94,13 @@ export function nextWords(view: SetupView): { tool: ToolId; label: string; waits
   return { tool: view.next, label: `First evening: ${isNew(view) ? "start" : "go on"} with ${name}`,
     waits: lacks === null ? null : `Next on the first evening: ${name}, ${lacks === "dark" ? "after dark" : "by day"}.` };
 }
+
+/** What newer steps bring, as whoever wrote them says. */
+export const newStepsWords = (newer: { news: string; partly: boolean }): string =>
+  newer.partly ? `${newer.news} Some of it needs a newer Central, and stays as it is until then.` : newer.news;
+/** The steps in use came after Central did. */
+export const stepsSinceWords = (since: number, now: number | null): string =>
+  `Newer steps are in use since ${sinceTime(since, now ?? undefined)}, at every Frame.`;
 
 /** A tool that closed by itself: nobody was here to answer it. */
 export const CLOSED = "Stopped. What you matched is kept.";

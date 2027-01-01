@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Answer, HoldChange, SetupView, ToolId } from "../../generated/contract";
-import { answerSetup, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
+import {
+  answerSetup, goBackSteps, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup, takeNewSteps,
+} from "../../frameSetupApi";
 import { usePolledRead } from "../../polledRead.js";
 import { CLOSED } from "./words";
 
@@ -26,6 +28,8 @@ export interface FrameSetupState {
   answer: (answer: Answer) => void;
   stop: () => void;
   hold: (change: HoldChange) => void;
+  /** Use the newer steps, or go back from the ones in use: at every Frame. */
+  changeSteps: (to: "newer" | "back") => void;
 }
 
 /**
@@ -121,6 +125,12 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id }), false);
   }, [frameId, press]);
   const hold = useCallback((change: HoldChange) => { void press(() => holdPicture(frameId, change), false); }, [frameId, press]);
+  const changeSteps = useCallback((to: "newer" | "back") => {
+    const steps = newest.current.view?.steps;
+    if (steps == null) return;
+    const number = to === "newer" ? steps.newer?.number : steps.number;
+    if (number !== undefined) void press(() => (to === "newer" ? takeNewSteps : goBackSteps)(frameId, { number }), false);
+  }, [frameId, press]);
 
   // Leaving the page closes the tool (React may mount twice in development: only a page that stays gone has left).
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -141,5 +151,5 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     };
   }, [frameId, shown]);
 
-  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold };
+  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold, changeSteps };
 }

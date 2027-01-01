@@ -11,7 +11,7 @@ import { Section } from "../../ui/section";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
-  GROUPS, holdWords, isNew, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
+  GROUPS, holdWords, isNew, newStepsWords, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS, stepsSinceWords,
   toolLacks, toolName, toolWords, UNPROVED,
 } from "./words";
 
@@ -92,6 +92,7 @@ export interface FrameSetupProps {
   onOpen: (tool: ToolId) => void;
   onCarryOn: () => void;
   onHold: (change: HoldChange) => void;
+  onSteps: (to: "newer" | "back") => void;
 }
 
 /**
@@ -99,7 +100,7 @@ export interface FrameSetupProps {
  * first, each opened at any time; one button follows the first evening through them; and "Looks off right
  * now". No number is typed or shown. There is no Finish: each tool's result is kept as it ends.
  */
-export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCarryOn, onHold }: FrameSetupProps) {
+export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCarryOn, onHold, onSteps }: FrameSetupProps) {
   const title = setupTitle(name);
   if (view === null) return problem === null ? null : <Section title={title}><Note>{refusalWords(problem)}</Note></Section>;
   if (view.display_name === null) {
@@ -108,7 +109,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
   const next = nextWords(view);
   const after = ended?.next ?? undefined;
   const first = isNew(view);
-  const { hold } = view;
+  const { hold, steps } = view;
   return (
     <Section title={title}>
       <Stack>
@@ -134,6 +135,14 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
           <ProblemCard scope="action" variant="inline" live verdict={{ severity: "notice", label: "Not started", receipt: null }}
             what={refusalWords(problem)} doing={null} />
         )}
+        {steps?.newer != null && (
+          <FactGroup title="New steps">
+            <Stack>
+              <Note>{newStepsWords(steps.newer)}</Note>
+              <ActionRow><Button disabled={busy} onClick={() => onSteps("newer")}>Use the new steps</Button></ActionRow>
+            </Stack>
+          </FactGroup>
+        )}
         {view.room_off && ended === null && <Note>{ROOM_OFF}</Note>}
         {view.unproved && ended === null && <Note>{UNPROVED}</Note>}
         {GROUPS.map(({ group, title: heading }) => (
@@ -146,6 +155,14 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
           </FactGroup>
         ))}
         {!first && <LooksOff view={view} busy={busy} onCheck={onOpen} onHold={onHold} />}
+        {steps != null && steps.since !== null && (
+          <FactGroup title="The steps">
+            <Stack>
+              <Note>{stepsSinceWords(steps.since, now)}</Note>
+              <ActionRow><Button variant="ghost" disabled={busy} onClick={() => onSteps("back")}>Go back to the steps before</Button></ActionRow>
+            </Stack>
+          </FactGroup>
+        )}
       </Stack>
     </Section>
   );

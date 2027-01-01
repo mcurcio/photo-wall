@@ -21,6 +21,8 @@ from test_frame_picture_browser import FRAME, FakePi, _off_thread, _seen
 
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import StepId, ToolId
+from central.infra.setup_file_store import PgSetupFiles
+from central.infra.transactions import PgTransactions
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -206,3 +208,25 @@ def test_stop_and_leaving_count_while_an_answer_is_on_its_way(page, registry):
             _tool(setup, ToolId.SEAT).click()
             page.get_by_role("tab", name="Hardware", exact=True).click()
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_newer_steps_are_used_at_one_press_and_undone_at_another(page, registry):
+    _seen(registry)
+    number = built_in().number + 1
+
+    def find():
+        with PgTransactions(registry.db).begin() as tx:
+            PgSetupFiles(built_in()).found_within(tx, {
+                "number": number, "news": "A clearer name for Black.",
+                "tools": {"black": {"name": "The darkest squares", "about": "Can you see them?"}}}, etag=None, now=1.0)
+    _off_thread(find)
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        setup = _start(page, origin)
+        expect(setup.get_by_text("A clearer name for Black.")).to_be_visible()
+        expect(_tool(setup, ToolId.BLACK)).to_be_visible()
+        setup.get_by_role("button", name="Use the new steps", exact=True).click()
+        expect(setup.get_by_role("button", name=re.compile("^The darkest squares"))).to_be_visible()
+        expect(setup.get_by_text("A clearer name for Black.")).to_have_count(0)
+        setup.get_by_role("button", name="Go back to the steps before", exact=True).click()
+        expect(_tool(setup, ToolId.BLACK)).to_be_visible()
+        expect(setup.get_by_role("button", name="Use the new steps", exact=True)).to_be_visible()

@@ -38,6 +38,8 @@ from central.db import Database
 from central.execution_repository import PostgresExecutionRepository
 from central.fleet.pi_reboot import PiReboot, RebootPiHandler
 from central.fleet.player_restart import PlayerRestarter, RestartPlayerHandler
+from central.frame_setup.setup_file import built_in
+from central.frame_setup.sync import SyncSetupFileHandler
 from central.health.probe import PodProbe
 from central.infra.asset_records import PgAssetRecords
 from central.infra.catalog_records import PgReleaseRecords
@@ -53,6 +55,7 @@ from central.infra.queue_ops import (
     RescueStalledJobsHandler,
 )
 from central.infra.runtime import JobRuntime
+from central.infra.setup_file_store import PgSetupFiles
 from central.infra.stored_assets import DiskStoredAssets
 from central.infra.transactions import PgTransactions
 from central.installation_repository import PostgresInstallationRepository
@@ -202,6 +205,7 @@ def build_job_runtime(db: Database, clock: Clock, *, cache_root: Path,
         SyncReleasesHandler(origin=origin, releases=PgReleaseRecords(),
                             transactions=core.transactions, publisher=core.publisher,
                             clock=clock, node_releases=PgNodeReleaseRecords(clock)),
+        SyncSetupFileHandler(files=origin, found=PgSetupFiles(built_in()), transactions=core.transactions, clock=clock),
         FetchOsImageHandler(production=production, origin=origin, store=core.store),
         FetchSealedEnvironmentHandler(production=production, origin=origin),
         FetchLibraryThumbnailHandler(production=production, origin=thumbnails),

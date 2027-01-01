@@ -1,5 +1,5 @@
-"""The GitHub Releases gateway: the kernel `ReleaseOrigin` for the releases' node release
-manifests and the files they declare.
+"""The GitHub gateway: the kernel `ReleaseOrigin` for the releases' node release manifests and the
+files they declare, and the kernel `RepositoryFiles` for one file of the same repository.
 
 A port of `central/github_releases.py` (which stays until P2 deletes it). The discipline is
 unchanged: identity encoding pinned and enforced, every read bounded while streaming, an exact
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, Final
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -35,6 +35,7 @@ from central.kernel.ports import (
     NodePublication,
     PublishedRelease,
     ReleaseListing,
+    RepositoryFile,
     UpstreamVersion,
 )
 from central.kernel.types import release_version
@@ -90,7 +91,7 @@ class _Asset:
 
 
 class GitHubReleaseOrigin:
-    """Implements kernel `ReleaseOrigin` against the GitHub Releases API; inject `transport`
+    """Implements kernel `ReleaseOrigin` and `RepositoryFiles` against the GitHub API; inject `transport`
     for offline tests."""
 
     def __init__(self, repo: str, *, token: str | None = None,
@@ -258,6 +259,23 @@ class GitHubReleaseOrigin:
                 return await _read_body(response, maximum)
         except (httpx.HTTPError, _BodyTruncated):
             raise OriginUnavailable("manifest_unavailable") from None
+
+    # -- one file ------------------------------------------------------------
+
+    async def read_file(self, path: str, *, etag: str | None, max_bytes: int) -> RepositoryFile | None:
+        """`path` on the default branch; None on a 304."""
+        headers = {"Accept": "application/vnd.github.raw+json", **({"If-None-Match": etag} if etag else {})}
+        try:
+            async with self._client() as client, client.stream(
+                    "GET", f"{self._api_base}/repos/{self.repo}/contents/{quote(path)}", headers=headers) as response:
+                if etag and response.status_code == 304:
+                    return None
+                _raise_for_status(response, rejected="file_rejected")
+                return RepositoryFile(await _read_body(response, max_bytes), response.headers.get("ETag"))
+        except (httpx.HTTPError, _BodyTruncated):
+            raise OriginUnavailable("origin_unreachable") from None
+        except (_BodyTooLarge, _BodyEncoded):
+            raise OriginRejected("file_invalid") from None
 
     # -- download ------------------------------------------------------------
 
