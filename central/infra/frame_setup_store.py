@@ -42,6 +42,7 @@ from central.frame_setup.flow import (
     SetupRefused,
     Sitting,
     answered,
+    as_asked,
     drawing_of,
     opened,
     refreshed,
@@ -565,9 +566,8 @@ def _picture_shown(frame: Mapping[str, Any], row: _Row) -> bool:
 
 
 def _as_they_were(sitting: Sitting, house: House) -> bool:
-    """After the lamps were handed back: each is on or off as it was when the tool was opened."""
-    return all(light not in house.lights or house.lights[light].on == (level > 0)
-               for light, level in sitting.began.items())
+    """After the lamps were handed back: each is as it was when the tool was opened, a dimmed one at its level."""
+    return all(light not in house.lights or as_asked(house.lights[light], level) for light, level in sitting.began.items())
 
 
 def _withdraw_newest_in(conn: Any, frame_id: str, sitting_id: UUID, *, now: float, by: Actor) -> None:

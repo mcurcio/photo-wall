@@ -63,7 +63,7 @@ The drive value is what the panel was sent, before any correction, so redoing Gr
 
 `TestPattern.DRAWING` carries a `Drawing` (`contracts/drawing.py`): at most 32 boxes, each a list of eight whole numbers, in whole screen pixels as the screen hangs, each one flat drive value (16 bits a channel, dithered) or a fine pattern of two 8-bit values (`rows` and `checker` half lit, made two ways; `quarter` one pixel in four); black everywhere else. It is raw: no correction, no light, no mat. It may draw outside the picture, because cards hang in the strips beside it (every other pattern stays inside the opening).
 
-Central composes every setup picture from it (`central/frame_setup/drawings.py`), so a new screen is Central's change alone and the Pi holds no setup knowledge. Paper beside a card is a flat box: Central works out its value; the Pi's light maps are not involved.
+Central composes every setup picture from it (`central/frame_setup/drawings.py`, and `reference.py` for the TV's own settings), so a new screen is Central's change alone and the Pi holds no setup knowledge. Paper beside a card is a flat box: Central works out its value; the Pi's light maps are not involved.
 
 Operations grow to 3,500 bytes in Python and in both C programs (a Wayland message holds 4,096). The C programs were left at 1,024 when 0041 raised Python's cap to 2,048, so a real correction could never have reached a Player: fixed here, with a test that reads all three.
 
@@ -84,11 +84,12 @@ A sitting is one part of the setup under way at one Frame: `frame_setup_sittings
 
 - **A lapsed lease** takes the drawing off and hands the lamps back. Nothing is lost: what was matched is kept, and the next opening asks for the first thing not matched.
 - **The drawing and the lamp asks end with the lease**, each on its own device's clock; a renewal asks both again. One holder of the lamps in the house at a time (`lamps_busy`), a metered run included, and so is a match made by the lamps as they are.
+- **A lamp that changes under a match begins it again.** Where the lamps are left as they are (Tonight's room, daylight, and the room again after Each lamp), the lamps at the match's first answer are kept with the sitting. An answer given after one went on or off, or moved its level by more than 3% of full or its colour by more than .01 in u'v' (about 250 K at 2700 K), is not taken: the match starts over and names the lamp. A match seen under two lights would be stored as if it were seen under the last. It covers only what the lights state, and when they state it: a lamp colored behind Photo Wall's back, or one Home Assistant reports after the last answer, is not noticed. Daylight is no lamp: it never stands still.
 - **A lamp that does not follow** within 30 s is named, with three ways on: I switched it · Skip it · They go together (one switch: matched as one, the split a guess that says so). Galleria sets a `switch` through its own domain.
 - **One live editor:** a sitting and a picture session or Position trial at the same Frame refuse each other (`setup_open`, `session_open`, `trial_open`).
 - **Not in the history of what was sent:** a sitting's pictures are not recorded there; what it keeps is, as `kept-set-up`, on Position's and the picture's history.
 - **The page** (console: `domain/frame-setup/`): the list stands on Frame › Overview; while a step is followed it is alone on the tab and dark, whatever the console's colours, so the phone lights neither the card nor the eyes. Leaving the tab stops the part, so the photos and the lamps come back.
-- **Buttons wait for the Frame:** the view's `shown` is true once the Pi's report presents this drawing and Home Assistant states every asked lamp. The console enables its buttons and plays its sound on that. After a hand-back it waits for the lamps to state what they were, 30 s at most.
+- **Buttons wait for the Frame:** the view's `shown` is true once the Pi's report presents this drawing and Home Assistant states every asked lamp. The console enables its buttons and plays its sound on that. After a hand-back it waits for the lamps to state what they were, their level too, 30 s at most.
 
 | Part | Asks, in order |
 |---|---|

@@ -6,7 +6,6 @@ import { MatchPad } from "../../patterns/match-pad";
 import { PlacePicker } from "../../patterns/place-picker";
 import { ProblemCard } from "../../patterns/problem-card";
 import { ScreenSketch } from "../../patterns/screen-sketch";
-import { SquarePicker } from "../../patterns/square-picker";
 import { Button } from "../../ui/button";
 import { CheckList } from "../../ui/check-list";
 import { Section } from "../../ui/section";
@@ -68,6 +67,7 @@ function SettingsList({ lines, disabled, button, onAnswer }: {
         <FactGroup key={line.control} title={`${line.name}: ${line.value}`}>
           <Stack>
             <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
+            {line.no_picture !== null && <Note>{`No picture can show this. ${line.no_picture}`}</Note>}
             <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
               disabled={disabled} onChange={(value) => { if (value !== "") setSaid((before) => ({ ...before, [line.control]: value })); }} />
           </Stack>
@@ -127,13 +127,6 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
   const controls = {
     choices: () => buttons,
     pad: () => <MatchPad label={title} choices={step.buttons} disabled={disabled} narrowed={sitting.narrowed} onPress={press} />,
-    squares: () => (
-      <>
-        <SquarePicker label="Squares on the Frame" squares={sitting.codes} disabled={disabled}
-          onPick={(square) => answer({ choice: "square", square })} />
-        {buttons}
-      </>
-    ),
     lights: () => <LightTicks key={key} lights={lights} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
     lamp: () => lights.length === 0 ? <Note>{NO_LAMPS}</Note> : (
       <Buttons>

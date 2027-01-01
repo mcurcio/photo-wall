@@ -55,12 +55,6 @@ def _answer(page, step, choice, press=None):
     button.click()
 
 
-def _square(page, number):
-    square = _step(page, StepId.BLACK).get_by_role("button", name=f"Square {number}", exact=True)
-    expect(square).to_be_enabled()
-    square.click()
-
-
 def _start(page, origin):
     connect(page, origin, "wall")
     open_frame(page, FRAME, "overview")
@@ -76,15 +70,17 @@ def _tool(setup, tool):
 def _through_the_tv(page, setup):
     setup.get_by_role("button", name="First evening: start with The TV's settings", exact=True).click()
     _answer(page, StepId.TV_SETTINGS, "next", lambda step: step.get_by_role("radio", name="Done", exact=True).first.click())
-    _answer(page, StepId.TV_PHOTO, "done")
+    setup.get_by_role("button", name=NEXT + "Does it hold?", exact=True).click()
+    _answer(page, StepId.HANG, "yes")
+    _answer(page, StepId.HOLDS_FIX, "next")
+    _answer(page, StepId.HOLDS, "same")
     setup.get_by_role("button", name=NEXT + "Black", exact=True).click()
-    _square(page, 3)
-    _answer(page, StepId.BLACK_STILL, "yes")
-    setup.get_by_role("button", name=NEXT + "The grey band", exact=True).click()
+    _answer(page, StepId.BLACK, "yes")
+    setup.get_by_role("button", name=NEXT + "Fine detail", exact=True).click()
 
 
 def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
-    """The big button goes through the tools in order: the TV, one card match, the greys, the difference."""
+    """The big button goes through the tools in order: the TV by its own pictures, one card match, the greys, the difference."""
     _seen(registry)
     with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
         setup = _start(page, origin)
@@ -93,13 +89,21 @@ def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
         expect(setup).to_have_count(0)
         expect(_step(page, StepId.BAND).get_by_role("img", name=WORDS[StepId.BAND].right.caption, exact=True)).to_be_visible()
         _answer(page, StepId.BAND, "even")
-        setup.get_by_role("button", name=NEXT + "Does it hold?", exact=True).click()
-        _answer(page, StepId.HOLDS, "same")
+        _answer(page, StepId.LINES, "clean")
+        setup.get_by_role("button", name=NEXT + "Contrast and color", exact=True).click()
+        _answer(page, StepId.WHITES, "all")
         setup.get_by_role("button", name=NEXT + "Brightness, against paper", exact=True).click()
         _answer(page, StepId.HANG, "yes")
-        _answer(page, StepId.BRIGHTNESS, "close-enough")
+        _answer(page, StepId.PAPER, "same")
+        _answer(page, StepId.DARK, "yes")
+        _answer(page, StepId.HOLDS, "same")
+        _answer(page, StepId.TV_PHOTO, "done")
+        setup.get_by_role("button", name=NEXT + "Tonight's room", exact=True).click()
+        _answer(page, StepId.REACHES, "tick")
+        _answer(page, StepId.HANG, "yes")
+        _answer(page, StepId.ROOM, "close-enough")
         _answer(page, StepId.COLOUR, "same")
-        expect(setup).to_contain_text("white on the screen matches paper")
+        expect(setup).to_contain_text(built_in().endings["rough"])
         setup.get_by_role("button", name=NEXT + "Greys", exact=True).click()
         _answer(page, StepId.GREYS, "none")
         setup.get_by_role("button", name=NEXT + "See the difference", exact=True).click()
@@ -109,7 +113,7 @@ def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
         expect(setup).to_contain_text("The first evening is done.")
         expect(setup.get_by_role("button", name=re.compile("^First evening"))).to_have_count(0)
     kinds = [row["kind"] for row in _rows(registry, "SELECT kind FROM setup_matches")]
-    assert {"settings", "black", "plainest", "steady", "room", "greys", "difference"} <= set(kinds)
+    assert {"settings", "black", "plainest", "steady", "brightness", "white", "lines", "room", "greys", "difference"} <= set(kinds)
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
 
 
@@ -125,6 +129,7 @@ def test_a_tool_opens_out_of_order_and_one_that_cant_be_told_ends_nothing(page, 
         _answer(page, StepId.BAND, "patchy")
         _answer(page, StepId.BAND_FIX, "next")
         _answer(page, StepId.BAND_AGAIN, "patchy")
+        _answer(page, StepId.LINES, "clean")
         expect(_tool(setup, ToolId.GREY_BAND)).to_contain_text("Photo Wall does without it")
         expect(_tool(setup, ToolId.GREYS)).to_contain_text("Skipped")
         _tool(setup, ToolId.SEAT).click()
@@ -143,10 +148,9 @@ def test_each_step_holds_to_the_phone_rules_with_stop_in_one_place(page, registr
         setup = _start(page, origin)
         broken += [f"the list: {line}" for line in _broken(page)]
         _tool(setup, ToolId.TV_SETTINGS).click()
-        for step, choice in ((StepId.TV_SETTINGS, "next"), (StepId.TV_PHOTO, "done")):
-            _holds(page, step, choice, stops, broken)
-        for tool, steps in ((ToolId.HOLDS, ((StepId.HOLDS, "same"),)), (ToolId.BRIGHTNESS, (
-                (StepId.HANG, "yes"), (StepId.BRIGHTNESS, "close-enough"), (StepId.COLOUR, "same")))):
+        _holds(page, StepId.TV_SETTINGS, "next", stops, broken)
+        for tool, steps in ((ToolId.HOLDS, ((StepId.HANG, "yes"), (StepId.HOLDS_FIX, "next"), (StepId.HOLDS, "same"))), (ToolId.BLACK, ((StepId.BLACK, "yes"),)), (ToolId.WHITES, ((StepId.WHITES, "all"),)), (ToolId.BRIGHTNESS, (
+                (StepId.HANG, "yes"), (StepId.PAPER, "same"), (StepId.DARK, "yes"), (StepId.HOLDS, "same"), (StepId.TV_PHOTO, "done")))):
             _tool(setup, tool).click()
             for step, choice in steps:
                 _holds(page, step, choice, stops, broken)
@@ -167,13 +171,13 @@ def test_a_step_waits_for_the_frame_and_leaving_gives_the_photos_back(page, regi
     with FakePi(registry) as pi, operator_server(registry.db, registry.clock) as origin:
         pi.presenting = False
         setup = _start(page, origin)
-        _tool(setup, ToolId.WHITES).click()
-        none = page.get_by_role("button", name=WORDS[StepId.WHITES].buttons["none"], exact=True)
-        expect(none).to_be_disabled()
+        _tool(setup, ToolId.TV_SETTINGS).click()
+        ready = page.get_by_role("button", name=WORDS[StepId.TV_SETTINGS].buttons["next"], exact=True)
+        expect(ready).to_be_disabled()
         page.wait_for_timeout(1500)
-        expect(none).to_be_disabled()
+        expect(ready).to_be_disabled()
         pi.presenting = True
-        expect(none).to_be_enabled()
+        expect(ready).to_be_enabled()
 
         with page.expect_response(lambda response: response.url.endswith("/setup/stop") and response.ok):
             page.get_by_role("tab", name="Hardware", exact=True).click()

@@ -16,12 +16,13 @@ const at = (sitting: Partial<SittingView>): Story => ({ args: { sitting: { ...SI
 const LAMP: Partial<SittingView> = { tool: "lamps", light: "sofa", can_skip: true };
 
 /** The TV's settings, each with what the person found. */
-export const Settings: Story = at({ tool: "tv-settings", step: STEPS.settings, place: [1, 7] });
-/** Squares to press, asked again for a reason. */
-export const Squares: Story = at({ tool: "black", step: STEPS.black, place: [2, 7],
-  codes: [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32] });
+export const Settings: Story = at({ tool: "tv-settings", step: STEPS.settings, place: [1, 9] });
+/** A look at the TV, asked again for a reason. */
+export const Look: Story = at({ tool: "black", step: STEPS.black, place: [2, 9] });
+/** The setting behind a fault, turned while the picture that shows the fault stays up. */
+export const Fix: Story = at({ tool: "grey-band", step: STEPS.fix, place: [3, 9] });
 /** Which lights reach this Frame, those on now ticked. */
-export const WhichLights: Story = at({ tool: "brightness", step: STEPS.reaches, place: [5, 7] });
+export const WhichLights: Story = at({ tool: "room", step: STEPS.reaches, place: [7, 9] });
 /** The pad, ready, with what is right and wrong. */
 export const Pad: Story = at({ can_restart: true });
 /** The pad waits for the Frame. */
@@ -37,7 +38,7 @@ export const LampStuck: Story = at({ ...LAMP, step: STEPS.where, shown: false, l
 export const SwitchByHand: Story = at({ ...LAMP, step: STEPS.where, shown: false, waiting: [
   { light: "sofa", name: "Sofa lamp", by_hand: true, level: 1 }, { light: "shelf", name: "Shelf lights", by_hand: true, level: 0 }] });
 /** The person's own photo: no picture of it here. */
-export const Difference: Story = at({ tool: "difference", step: STEPS.difference, place: [7, 7] });
+export const Difference: Story = at({ tool: "difference", step: STEPS.difference, place: [9, 9] });
 /** Which lamp changed. */
 export const WhichLamp: Story = at({ tool: "changed", step: STEPS.which });
 /** The house has no lamp to name. */

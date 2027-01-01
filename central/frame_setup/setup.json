@@ -1,20 +1,73 @@
 {
-  "number": 1,
+  "number": 3,
   "tools": {
-    "tv-settings": {"name": "The TV's settings", "about": "A checklist for the remote", "done": "The TV's settings are done."},
-    "black": {"name": "Black", "about": "Can you see the darkest squares?", "done": "Black is set."},
-    "grey-band": {"name": "The grey band", "about": "Is it one even grey?", "done": "The grey band is even."},
-    "holds": {"name": "Does it hold?", "about": "Does the TV change its own light?", "done": "The TV keeps its light steady."},
-    "brightness": {"name": "Brightness, against paper", "about": "The remote first, then the phone", "done": "Brightness is set, and white on the screen matches paper."},
-    "greys": {"name": "Greys", "about": "Four areas, corrected only if boxes show", "done": "The greys are right."},
-    "room": {"name": "Tonight's room", "about": "One card match with your lamps as they are"},
-    "lamps": {"name": "Each lamp", "about": "One lamp at a time, after dark"},
-    "daylight": {"name": "Daylight", "about": "By day, a few minutes"},
-    "shadows": {"name": "Shadows", "about": "Lighter or darker, on your photo", "done": "The shadows are kept."},
-    "difference": {"name": "See the difference", "about": "Before and after, on your photo", "done": "Kept: your photos stay as you left them."},
-    "seat": {"name": "Look from your seat", "about": "Reflections, uneven light, angle", "done": "Nothing stands out from your seat."},
-    "whites": {"name": "The brightest steps", "about": "Is bright detail lost?", "done": "The TV shows its brightest steps."},
-    "changed": {"name": "Something changed", "about": "The TV, its input, a lamp, the card or your seat"}
+    "tv-settings": {
+      "name": "The TV's settings",
+      "about": "The settings no picture can show",
+      "done": "The list is done. The other settings come next, each with its own picture."
+    },
+    "black": {
+      "name": "Black",
+      "about": "Does the TV read the signal's darkest steps?",
+      "done": "The TV reads black right."
+    },
+    "grey-band": {
+      "name": "Fine detail",
+      "about": "Picture size and sharpness",
+      "done": "Fine detail is drawn as it is."
+    },
+    "holds": {
+      "name": "Does it hold?",
+      "about": "Stop the TV dimming by itself",
+      "done": "The TV keeps its light steady. Take the paper down: you need it again for Brightness."
+    },
+    "brightness": {
+      "name": "Brightness, against paper",
+      "about": "The TV's own light, by the remote",
+      "done": "The TV's light is set. White is still brighter than paper for now: Photo Wall matches that in Tonight's room. Tomorrow, open Does it hold? once more with the same lamps: some TVs change by themselves overnight."
+    },
+    "greys": {
+      "name": "Greys",
+      "about": "Four areas, corrected only if boxes show",
+      "done": "The greys are right."
+    },
+    "room": {
+      "name": "Tonight's room",
+      "about": "The paper match, with your lamps as they are",
+      "done": "White on the screen matches paper."
+    },
+    "lamps": {
+      "name": "Each lamp",
+      "about": "One lamp at a time, after dark"
+    },
+    "daylight": {
+      "name": "Daylight",
+      "about": "By day, a few minutes"
+    },
+    "shadows": {
+      "name": "Shadows",
+      "about": "Lighter or darker, on your photo",
+      "done": "The shadows are kept."
+    },
+    "difference": {
+      "name": "See the difference",
+      "about": "Before and after, on your photo",
+      "done": "Kept: your photos stay as you left them."
+    },
+    "seat": {
+      "name": "Look from your seat",
+      "about": "Reflections, uneven light, angle",
+      "done": "Nothing stands out from your seat."
+    },
+    "whites": {
+      "name": "Contrast and color",
+      "about": "Is bright detail lost?",
+      "done": "The TV shows its brightest steps, in every color."
+    },
+    "changed": {
+      "name": "Something changed",
+      "about": "The TV, its input, a lamp, the card or your seat"
+    }
   },
   "steps": {
     "better-after": {
@@ -22,41 +75,64 @@
       "say": [
         "{tool} works better once {other} is done."
       ],
-      "buttons": {"first": "Do that first", "anyway": "Do this anyway"}
+      "buttons": {
+        "first": "Do that first",
+        "anyway": "Do this anyway"
+      }
     },
     "tv-settings": {
       "title": "The TV's settings",
       "say": [
-        "With the TV's remote, go down this list. Leave the TV on for half an hour before you judge anything: its light settles as it warms.",
-        "Not every TV has every line. Say so and go on."
+        "Before you change anything, take a photo of the TV's picture menu, so you can always go back. Then go down this list with the remote.",
+        "Leave the TV on for half an hour before you judge anything: its light settles as it warms. No still picture can show these settings, so the grey steps on the Frame are only there to look at. Everything may turn a little yellow. That's right.",
+        "Leave the TV's other settings alone for now: each comes later, with a picture of its own. Not every TV has every line. Say so and go on."
       ],
-      "buttons": {"next": "That's the list"}
+      "buttons": {
+        "next": "That's the list"
+      },
+      "right": {
+        "caption": "On the Frame now: grey steps, black to white"
+      }
     },
     "tv-changed": {
       "title": "Did you change anything?",
       "say": [
-        "If you did, Photo Wall asks for one new card match. Everything you matched stays in use until then."
+        "If you did, Photo Wall asks for the looks that may come out differently now. Everything you matched stays in use until then."
       ],
-      "buttons": {"yes": "Yes, I changed something", "no": "No, it was all set"}
+      "buttons": {
+        "yes": "Yes, I changed something",
+        "no": "No, it was all set"
+      }
     },
     "tv-photo": {
       "title": "Take a photo of the settings",
       "say": [
-        "With your phone, take a photo of the TV's picture menu. Some TVs keep these settings for each input, and lose them when the input changes."
+        "Take a second photo of the TV's picture menu, as it is now, and keep both. Some TVs keep these settings for each input, and lose them when the input changes."
       ],
-      "buttons": {"done": "Done"}
+      "buttons": {
+        "done": "Done"
+      }
     },
     "black": {
-      "title": "Black",
+      "title": "Dark squares",
       "say": [
-        "Sixteen dark squares are on black, the darkest first. From your seat, which is the first one you can see? Not seeing the first few is normal."
+        "Two rows of dark squares are on black. Can you see any in the top row? One is enough, and the first few are meant to be hard to see.",
+        "Turn off lamps that shine on the screen, or stand close and shade it with your hand. A glow in the black is normal for now: you lower it later."
       ],
-      "buttons": {"none": "I can't see any"},
-      "hints": {"range-changed": "Photo Wall now sends black another way. Look once more: the picture may have gone for a few seconds."},
-      "right": {"caption": "Right: black, with squares you can just see"},
+      "buttons": {
+        "yes": "Yes, in the top row",
+        "none": "None in the top row",
+        "cant-tell": "Can't tell"
+      },
+      "hints": {
+        "range-changed": "Photo Wall now sends black another way. Look once more: the picture may have gone for a few seconds."
+      },
+      "right": {
+        "caption": "Right: some squares in the top row"
+      },
       "wrong": [
         {
-          "caption": "Not right: the dark squares are lost",
+          "caption": "Not right: the top row is lost",
           "shade": {
             "1": -1,
             "2": -1,
@@ -65,59 +141,77 @@
             "5": -1,
             "6": -1,
             "7": -1,
-            "8": -1,
-            "9": -1,
-            "10": -1
+            "8": -1
           }
-        },
-        {
-          "caption": "Not right: black has turned grey",
-          "shade": {"0": 0.75}
         }
       ]
     },
     "black-still": {
-      "title": "Is black still black?",
+      "title": "Did black turn grey?",
       "say": [
-        "Look at the space between the squares. Is it as black as the TV gets, or has it turned grey?"
+        "Photo Wall has just sent black another way. Look at the space between the squares. Is it as black as before, or did it turn grey?"
       ],
       "buttons": {
-        "yes": "Still black",
+        "yes": "As black as before",
         "grey": "It turned grey",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: black, with squares you can just see"},
+      "right": {
+        "caption": "Right: black, with some squares in the top row"
+      },
       "wrong": [
         {
           "caption": "Not right: black has turned grey",
-          "shade": {"0": 0.75}
+          "shade": {
+            "0": 0.75
+          }
         }
       ]
     },
     "band": {
       "title": "The grey band",
       "say": [
-        "Close the TV's menu and sit down. Is the band near the top one even grey? The thin lines below it don't count."
+        "Close the TV's menu and sit down. Is the band near the top one even grey? The thin lines below it come next."
       ],
       "buttons": {
         "even": "Even",
         "patchy": "Patchy",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: one even grey"},
+      "right": {
+        "caption": "Right: one even grey"
+      },
       "wrong": [
         {
           "caption": "Not right: patches",
-          "shade": {"1": -0.55, "3": -0.55}
+          "shade": {
+            "1": -0.55,
+            "3": -0.55
+          }
         }
       ]
     },
     "band-fix": {
       "title": "What makes patches",
       "say": [
-        "These settings cause patches. Check each one with the remote, then look again."
+        "Patches mean the TV stretches or smooths the picture. Check these with the remote and watch the band.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
       ],
-      "buttons": {"next": "Look again"}
+      "buttons": {
+        "next": "Look again"
+      },
+      "right": {
+        "caption": "Right: one even grey"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: patches",
+          "shade": {
+            "1": -0.55,
+            "3": -0.55
+          }
+        }
+      ]
     },
     "band-again": {
       "title": "The grey band, once more",
@@ -129,54 +223,60 @@
         "patchy": "Still patchy",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: one even grey"},
+      "right": {
+        "caption": "Right: one even grey"
+      },
       "wrong": [
         {
           "caption": "Not right: patches",
-          "shade": {"1": -0.55, "3": -0.55}
+          "shade": {
+            "1": -0.55,
+            "3": -0.55
+          }
         }
       ]
     },
     "holds": {
       "title": "Does it hold?",
       "say": [
-        "A grey patch sits in the middle. Every few seconds the picture around it turns dark, then bright. Watch the patch through two changes. Does the patch itself change?"
+        "Every few seconds the rest of the picture turns black, then white. Watch only the ring of light around the paper, for about half a minute.",
+        "Right after each change, does the ring slowly get darker or lighter? A jump at the very moment of the change is your eyes, and doesn't count."
       ],
       "buttons": {
         "same": "It stays the same",
-        "changed": "It changes",
+        "changed": "It drifts",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: the patch looks the same both times"},
+      "right": {
+        "caption": "Right: the ring looks the same both times"
+      },
       "wrong": [
         {
-          "caption": "Not right: the patch changes",
-          "shade": {"0": 0.5, "1": -0.5}
+          "caption": "Not right: the ring gets darker",
+          "shade": {
+            "0": -0.8
+          }
         }
       ]
     },
     "holds-fix": {
-      "title": "What makes it change",
+      "title": "Let nothing dim by itself",
       "say": [
-        "These settings let the TV change its own light. Check each one with the remote, then look again."
-      ],
-      "buttons": {"next": "Look again"}
-    },
-    "holds-again": {
-      "title": "Does it hold, once more",
-      "say": [
-        "Watch the patch through two changes. If the TV still changes its light, your matches count all the same. They're marked “may drift”."
+        "These settings let the TV change its own light. Turn each one off, and keep an eye on the ring of light around the paper.",
+        "Every few seconds the rest of the picture turns black, then white. The ring should stay as it is. Menu in the way? Close it, look, then open it again."
       ],
       "buttons": {
-        "same": "It stays the same",
-        "changed": "It still changes",
-        "cant-tell": "Can't tell"
+        "next": "Look again"
       },
-      "right": {"caption": "Right: the patch looks the same both times"},
+      "right": {
+        "caption": "Right: the ring looks the same both times"
+      },
       "wrong": [
         {
-          "caption": "Not right: the patch changes",
-          "shade": {"0": 0.5, "1": -0.5}
+          "caption": "Not right: the ring gets darker",
+          "shade": {
+            "0": -0.8
+          }
         }
       ]
     },
@@ -185,67 +285,37 @@
       "say": [
         "The lights that are on now are ticked. Untick any whose light doesn't fall on the Frame."
       ],
-      "buttons": {"tick": "Next"}
+      "buttons": {
+        "tick": "Next"
+      }
     },
     "hang": {
       "title": "Hang the card",
       "say": [
-        "Fold a sheet of plain white paper in four, with foil or dark card between the layers so the screen can't shine through.",
-        "Hang it from the frame's top edge, over the outlined box. If a mat covers the box, hang it on the mat there."
+        "Fold a sheet of plain white paper in four, so the screen can't shine through.",
+        "Hang it from the frame's top edge, over the outlined box. If a mat covers the box, hang it on the mat there. Already up? Go on."
       ],
-      "buttons": {"yes": "The card hangs", "mat": "The mat covers the box"},
-      "right": {"caption": "The card in its box"}
+      "buttons": {
+        "yes": "The card hangs",
+        "mat": "The mat covers the box"
+      },
+      "right": {
+        "caption": "The card in its box"
+      }
     },
     "hang-three": {
       "title": "Hang three cards",
       "say": [
-        "Fold a sheet of plain white paper in four, with foil or dark card between the layers so the screen can't shine through.",
+        "Fold a sheet of plain white paper in four so the screen can't shine through.",
         "Hang one card in each outlined box. If a mat covers a box, hang the card on the mat there."
       ],
-      "buttons": {"yes": "They hang", "mat": "The mat covers the boxes"},
-      "right": {"caption": "The cards in their boxes"}
-    },
-    "brightness": {
-      "title": "Brightness, against paper",
-      "say": [
-        "With the remote, lower {tv.brightness} until the screen around the card is close to the card.",
-        "Then close the TV's menu and use Brighter and Dimmer here for the fine match. It ends by itself, or tap Close enough."
-      ],
       "buttons": {
-        "brighter": "Brighter",
-        "dimmer": "Dimmer",
-        "close-enough": "Close enough",
-        "no-lower": "It won't go lower"
+        "yes": "They hang",
+        "mat": "The mat covers the boxes"
       },
-      "right": {"caption": "Right: card and screen look the same"},
-      "wrong": [
-        {
-          "caption": "Too bright: lower it",
-          "shade": {"0": 0.5}
-        }
-      ]
-    },
-    "brightness-phone": {
-      "title": "The phone does the rest",
-      "say": [
-        "Leave {tv.brightness} where it is. Use Brighter and Dimmer until the screen around the card matches the card."
-      ],
-      "buttons": {
-        "brighter": "Brighter",
-        "dimmer": "Dimmer",
-        "close-enough": "Close enough"
-      },
-      "right": {"caption": "Right: card and screen look the same"},
-      "wrong": [
-        {
-          "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
-        },
-        {
-          "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
-        }
-      ]
+      "right": {
+        "caption": "The cards in their boxes"
+      }
     },
     "colour": {
       "title": "And its color",
@@ -259,7 +329,9 @@
         "green": "Greener",
         "pink": "Pinker"
       },
-      "right": {"caption": "Right: the same white"}
+      "right": {
+        "caption": "Right: the same white"
+      }
     },
     "greys": {
       "title": "The greys",
@@ -272,7 +344,9 @@
         "darker": "Darker boxes",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: no boxes"},
+      "right": {
+        "caption": "Right: no boxes"
+      },
       "wrong": [
         {
           "caption": "Not right: lighter boxes",
@@ -294,16 +368,24 @@
         "darker": "Darker",
         "gone": "It's gone"
       },
-      "hints": {"came-back": "Once more then, from the first box."},
-      "right": {"caption": "Right: no box"},
+      "hints": {
+        "came-back": "Once more then, from the first box."
+      },
+      "right": {
+        "caption": "Right: no box"
+      },
       "wrong": [
         {
           "caption": "Too light",
-          "shade": {"0": 0.45}
+          "shade": {
+            "0": 0.45
+          }
         },
         {
           "caption": "Too dark",
-          "shade": {"0": -0.45}
+          "shade": {
+            "0": -0.45
+          }
         }
       ]
     },
@@ -312,8 +394,13 @@
       "say": [
         "The four areas again. Does any box come back?"
       ],
-      "buttons": {"no": "No", "yes": "Yes, one does"},
-      "right": {"caption": "Right: no boxes"},
+      "buttons": {
+        "no": "No",
+        "yes": "Yes, one does"
+      },
+      "right": {
+        "caption": "Right: no boxes"
+      },
       "wrong": [
         {
           "caption": "Not right: lighter boxes",
@@ -335,15 +422,24 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "hints": {
+        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+      },
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -352,8 +448,13 @@
       "say": [
         "Every lamp is off. Can you still see the cards?"
       ],
-      "buttons": {"yes": "Yes, a little", "no": "No"},
-      "right": {"caption": "The cards in the dark"}
+      "buttons": {
+        "yes": "Yes, a little",
+        "no": "No"
+      },
+      "right": {
+        "caption": "The cards in the dark"
+      }
     },
     "rest": {
       "title": "What is left",
@@ -365,15 +466,21 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -382,8 +489,13 @@
       "say": [
         "It's on by itself. Tap where it is, as you face the Frame."
       ],
-      "buttons": {"across": "Across the room", "does-not-reach": "It doesn't reach this Frame"},
-      "right": {"caption": "The Frame is black for this step"}
+      "buttons": {
+        "across": "Across the room",
+        "does-not-reach": "It doesn't reach this Frame"
+      },
+      "right": {
+        "caption": "The Frame is black for this step"
+      }
     },
     "lamp": {
       "title": "{lamp}, by itself",
@@ -395,15 +507,21 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -417,15 +535,21 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -439,15 +563,21 @@
         "card": "The card is brighter",
         "screen": "The screen is brighter"
       },
-      "right": {"caption": "Same"},
+      "right": {
+        "caption": "Same"
+      },
       "wrong": [
         {
           "caption": "The screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "The card is brighter",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -456,16 +586,26 @@
       "say": [
         "{count} to go: {left}."
       ],
-      "buttons": {"next": "Next lamp", "undo": "Undo"},
-      "right": {"caption": "The Frame is black for this step"}
+      "buttons": {
+        "next": "Next lamp",
+        "undo": "Undo"
+      },
+      "right": {
+        "caption": "The Frame is black for this step"
+      }
     },
     "lamp-last": {
       "title": "{lamp} is done",
       "say": [
         "That was the last one. Next come the matched lamps together."
       ],
-      "buttons": {"next": "Go on", "undo": "Undo"},
-      "right": {"caption": "The Frame is black for this step"}
+      "buttons": {
+        "next": "Go on",
+        "undo": "Undo"
+      },
+      "right": {
+        "caption": "The Frame is black for this step"
+      }
     },
     "together": {
       "title": "The lamps together",
@@ -477,15 +617,21 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -499,15 +645,24 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "hints": {
+        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+      },
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -521,15 +676,24 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "right": {"caption": "Right: card and screen look the same"},
+      "hints": {
+        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+      },
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
       "wrong": [
         {
           "caption": "Not yet: the screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "Not yet: the screen is darker",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -543,15 +707,21 @@
         "card": "The card is brighter",
         "screen": "The screen is brighter"
       },
-      "right": {"caption": "Same"},
+      "right": {
+        "caption": "Same"
+      },
       "wrong": [
         {
           "caption": "The screen is brighter",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         },
         {
           "caption": "The card is brighter",
-          "shade": {"0": -0.6}
+          "shade": {
+            "0": -0.6
+          }
         }
       ]
     },
@@ -560,8 +730,12 @@
       "say": [
         "Tap where the window is, as you face the Frame."
       ],
-      "buttons": {"across": "Across the room"},
-      "right": {"caption": "The Frame stays white for this step"}
+      "buttons": {
+        "across": "Across the room"
+      },
+      "right": {
+        "caption": "The Frame stays white for this step"
+      }
     },
     "shadows": {
       "title": "Shadows",
@@ -573,7 +747,9 @@
         "darker": "Darker shadows",
         "right": "Looks right"
       },
-      "hints": {"at-limit": "That's as far as this goes. If it still looks wrong, match the greys again."}
+      "hints": {
+        "at-limit": "That's as far as this goes. If it still looks wrong, match the greys again."
+      }
     },
     "difference": {
       "title": "See the difference",
@@ -590,14 +766,18 @@
         "good": "Good enough, stop here",
         "more": "Fine-tune"
       },
-      "hints": {"at-limit": "That's as far as this goes. For more, match the card again."}
+      "hints": {
+        "at-limit": "That's as far as this goes. For more, match the card again."
+      }
     },
     "difference-before": {
       "title": "Before",
       "say": [
         "This is the same photo with nothing set up: as bright as the TV makes it."
       ],
-      "buttons": {"swap": "Show after"}
+      "buttons": {
+        "swap": "Show after"
+      }
     },
     "seat-glass": {
       "title": "Reflections",
@@ -609,11 +789,15 @@
         "yes": "Yes",
         "cant-tell": "Can't tell"
       },
-      "right": {"caption": "Right: plain black"},
+      "right": {
+        "caption": "Right: plain black"
+      },
       "wrong": [
         {
           "caption": "Not right: a lamp in the glass",
-          "shade": {"0": 1}
+          "shade": {
+            "0": 1
+          }
         }
       ]
     },
@@ -627,12 +811,19 @@
         "uneven": "Uneven",
         "cant-tell": "Can't tell"
       },
-      "hints": {"reflects": "No setting removes a reflection. Move or shade that lamp, or tilt the Frame a little."},
-      "right": {"caption": "Right: even"},
+      "hints": {
+        "reflects": "No setting removes a reflection. Move or shade that lamp, or tilt the Frame a little."
+      },
+      "right": {
+        "caption": "Right: even"
+      },
       "wrong": [
         {
           "caption": "Not right: lighter corners",
-          "shade": {"1": 0.45, "4": 0.4}
+          "shade": {
+            "1": 0.45,
+            "4": 0.4
+          }
         }
       ]
     },
@@ -646,30 +837,64 @@
         "fades": "It fades or changes",
         "cant-tell": "Can't tell"
       },
-      "hints": {"uneven": "That's the TV's own light behind the picture. Lowering {tv.brightness} makes it easier to miss."},
-      "right": {"caption": "Right: the same from the side"},
+      "hints": {
+        "uneven": "That's the TV's own light behind the picture. It shows least when the TV is no brighter than paper needs: Brightness, against paper sets that."
+      },
+      "right": {
+        "caption": "Right: the same from the side"
+      },
       "wrong": [
         {
           "caption": "Not right: it fades",
-          "shade": {"0": 0.5}
+          "shade": {
+            "0": 0.5
+          }
         }
       ]
     },
     "whites": {
-      "title": "The brightest steps",
+      "title": "Bright squares",
       "say": [
-        "Row {row} of 4. Eight squares get lighter to the right. Which is the last one you can still tell from the light around it?"
+        "Four stripes: white, red, green and blue. Each hides six faint squares. Can you count at least four in every stripe? Stand close if that helps.",
+        "If you can, leave {tv.contrast} and {tv.colour} where the picture mode put them."
       ],
-      "buttons": {"none": "I can't tell any"},
-      "right": {"caption": "Right: you can tell nearly all"},
+      "buttons": {
+        "all": "Four or more in each",
+        "not-white": "Fewer in white",
+        "not-colour": "Fewer in a color",
+        "cant-tell": "Can't tell"
+      },
+      "hints": {
+        "again": "Count once more, now that you turned it."
+      },
+      "right": {
+        "caption": "Right: four or more in every stripe"
+      },
       "wrong": [
         {
-          "caption": "Not right: the last ones are lost",
+          "caption": "Not right: squares lost in white",
           "shade": {
+            "2": 1,
+            "3": 1,
             "4": 1,
-            "5": 1,
-            "6": 1,
-            "7": 1
+            "5": 1
+          }
+        },
+        {
+          "caption": "Not right: squares lost in the colors",
+          "shade": {
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "11": 1,
+            "14": 1,
+            "15": 1,
+            "16": 1,
+            "17": 1,
+            "20": 1,
+            "21": 1,
+            "22": 1,
+            "23": 1
           }
         }
       ]
@@ -692,6 +917,244 @@
         "Only that lamp and tonight's room are matched again."
       ],
       "buttons": {}
+    },
+    "lines": {
+      "title": "Thin lines",
+      "say": [
+        "Walk up to the Frame and look at the black lines. Is there a bright glow along their edges?"
+      ],
+      "buttons": {
+        "clean": "No glow",
+        "glow": "A glow",
+        "cant-tell": "Can't tell"
+      },
+      "hints": {
+        "again": "Look once more, now that you turned it down. If the glow is still there, that's how this TV draws."
+      },
+      "right": {
+        "caption": "Right: a clean black line"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: a bright glow beside it",
+          "shade": {
+            "0": 1
+          }
+        }
+      ]
+    },
+    "lines-fix": {
+      "title": "Turn sharpness down",
+      "say": [
+        "Turn it down until the glow along the black lines is gone. Lower is fine: a print has no glow.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+      ],
+      "buttons": {
+        "next": "Look again"
+      },
+      "right": {
+        "caption": "Right: a clean black line"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: a bright glow beside it",
+          "shade": {
+            "0": 1
+          }
+        }
+      ]
+    },
+    "contrast-fix": {
+      "title": "Turn contrast down",
+      "say": [
+        "Watch the white stripe. Turn this down one notch at a time, and stop as soon as you can count four squares.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+      ],
+      "buttons": {
+        "next": "Look again"
+      },
+      "right": {
+        "caption": "Right: four or more in every stripe"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: squares lost in white",
+          "shade": {
+            "2": 1,
+            "3": 1,
+            "4": 1,
+            "5": 1
+          }
+        }
+      ]
+    },
+    "colour-fix": {
+      "title": "Turn color down",
+      "say": [
+        "Watch the stripe that lost its squares. Turn this down one notch at a time, and stop as soon as you can count four squares. After five notches with no change, put it back.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+      ],
+      "buttons": {
+        "next": "Look again"
+      },
+      "right": {
+        "caption": "Right: four or more in every stripe"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: squares lost in the colors",
+          "shade": {
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "11": 1,
+            "14": 1,
+            "15": 1,
+            "16": 1,
+            "17": 1,
+            "20": 1,
+            "21": 1,
+            "22": 1,
+            "23": 1
+          }
+        }
+      ]
+    },
+    "paper": {
+      "title": "Brightness, against paper",
+      "say": [
+        "Switch on every lamp you use in the evening. From your seat, compare the paper with the screen around it. Their colors may differ a little. Compare only how light they are.",
+        "With the remote, turn {tv.brightness} until the screen is clearly lighter than the paper, then clearly darker. Stop halfway between.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+      ],
+      "buttons": {
+        "same": "Equally light",
+        "lowest": "Still lighter at the lowest",
+        "highest": "Still darker at the highest",
+        "cant-tell": "Can't tell"
+      },
+      "right": {
+        "caption": "Right: equally light"
+      },
+      "wrong": [
+        {
+          "caption": "Screen lighter than paper: turn it down",
+          "shade": {
+            "0": 0.5
+          }
+        },
+        {
+          "caption": "Screen darker than paper: turn it up",
+          "shade": {
+            "0": -0.7
+          }
+        }
+      ]
+    },
+    "dark": {
+      "title": "Dark squares, in this light",
+      "say": [
+        "The TV's light is set, so look at the dark squares once more. Stand close and shade the screen with your hand. The paper hides the squares in the middle: that's fine.",
+        "Can you see any in the top row? One is enough."
+      ],
+      "buttons": {
+        "yes": "Yes, in the top row",
+        "none": "None in the top row",
+        "cant-tell": "Can't tell"
+      },
+      "hints": {
+        "again": "Look once more, now that you turned it. If the top row stays dark, that's as far as this TV goes."
+      },
+      "right": {
+        "caption": "Right: some squares in the top row"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: the top row is lost",
+          "shade": {
+            "1": -1,
+            "2": -1,
+            "3": -1,
+            "4": -1,
+            "5": -1,
+            "6": -1,
+            "7": -1,
+            "8": -1
+          }
+        },
+        {
+          "caption": "Too far: black has turned grey",
+          "shade": {
+            "0": 0.75
+          }
+        }
+      ]
+    },
+    "dark-fix": {
+      "title": "Bring the dark squares back",
+      "say": [
+        "First see that {tv.black-level} says what it should. Then turn {tv.shadow-detail} up one notch at a time, and stop at the first square you see in the top row. If the black between the squares turns grey, go back one notch.",
+        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+      ],
+      "buttons": {
+        "next": "Look again"
+      },
+      "right": {
+        "caption": "Right: some squares in the top row"
+      },
+      "wrong": [
+        {
+          "caption": "Not right: the top row is lost",
+          "shade": {
+            "1": -1,
+            "2": -1,
+            "3": -1,
+            "4": -1,
+            "5": -1,
+            "6": -1,
+            "7": -1,
+            "8": -1
+          }
+        },
+        {
+          "caption": "Too far: black has turned grey",
+          "shade": {
+            "0": 0.75
+          }
+        }
+      ]
+    },
+    "room-known": {
+      "title": "First, the lamps Photo Wall knows",
+      "say": [
+        "You changed the TV's light. Only lamps Photo Wall has matched before are on now. Make the screen around the card match the card, and every lamp you matched stays right.",
+        "The room as you have it comes straight after."
+      ],
+      "buttons": {
+        "brighter": "Brighter",
+        "dimmer": "Dimmer",
+        "close-enough": "Close enough"
+      },
+      "hints": {
+        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+      },
+      "right": {
+        "caption": "Right: card and screen look the same"
+      },
+      "wrong": [
+        {
+          "caption": "Not yet: the screen is brighter",
+          "shade": {
+            "0": 0.5
+          }
+        },
+        {
+          "caption": "Not yet: the screen is darker",
+          "shade": {
+            "0": -0.6
+          }
+        }
+      ]
     }
   },
   "endings": {
@@ -703,129 +1166,307 @@
     "off": "The room and its lamps do not add up yet. Match the lamps you use most again, at tonight's level.",
     "sample": "Kept as a daylight sample.",
     "greys-off": "The lamps do not add up: the greys need another look, about two minutes. Your matches are kept.",
-    "white-clips": "The brightest steps merge into white. Turn the TV's Contrast down a little, then tell Photo Wall that the TV changed.",
+    "white-clips": "That's as far as this TV goes. A few of the brightest steps merge, which a photo rarely shows.",
     "fades": "The picture fades from there. No setting changes that: turn or tilt the Frame towards where people sit.",
     "fine-tune": "Kept. Matching each lamp, and daylight, makes the picture follow the room.",
-    "changed-tv": "Noted. Look at Black, the grey band and Does it hold again, then match the card once. Your lamps stay matched.",
+    "changed-tv": "Noted. The first evening goes through the TV's looks again, then one card match. Your lamps stay matched.",
     "changed-lamp": "Noted. Match that lamp again, then tonight's room.",
     "changed-seat": "Noted. Match tonight's room again.",
     "stopped": "Stopped. What you matched is kept.",
-    "first-evening": "The first evening is done."
+    "first-evening": "The first evening is done.",
+    "glows": "This TV always sharpens a little. That's fine: you see it only from close by.",
+    "dark-later": "The darkest squares stay lost for now. The setting that brings them out comes with Brightness, against paper.",
+    "lowest": "That's as low as the TV goes. Photo Wall draws your photos darker to match, in Tonight's room.",
+    "highest": "That's as bright as the TV goes. In this much light your photos look a little duller than paper.",
+    "dark-lost": "The darkest squares stay lost: that's as far as this TV goes. Only the deepest shadows of a photo lose detail.",
+    "beyond": "Kept, but the screen can't get as light as paper yet. Turn the TV up in Brightness, against paper, with these lamps on. Then match once more.",
+    "rough": "Kept as close enough. Match it once more, whenever you like, to get nearer."
   },
   "checklist": [
     {
       "control": "input-type",
       "value": "Not PC, not a game console",
-      "why": "Some TVs hide the best picture mode on a PC or game input."
+      "why": "Some TVs hide the best picture mode on a PC or game input.",
+      "no_picture": "It only decides which settings the TV offers."
     },
     {
       "control": "game-mode",
       "value": "Off",
-      "why": "It skips the picture settings below."
+      "why": "It skips the picture settings below.",
+      "no_picture": "It only decides which settings the TV offers."
+    },
+    {
+      "control": "picture-mode",
+      "value": "Filmmaker Mode, else Movie",
+      "why": "It changes the picture least.",
+      "no_picture": "It is where the other settings start from. The next tools check those."
+    },
+    {
+      "control": "eye-comfort",
+      "value": "Off",
+      "why": "It makes the picture warmer and dimmer in the evening.",
+      "no_picture": "It follows the clock, not the picture."
+    },
+    {
+      "control": "power-saving",
+      "value": "Off",
+      "why": "It dims the picture when the room gets darker.",
+      "no_picture": "It follows the room, not the picture."
     },
     {
       "control": "auto-picture",
       "value": "Off",
       "why": "It changes the picture by what it thinks it sees.",
-      "causes": ["dimming"]
-    },
-    {
-      "control": "power-saving",
-      "value": "Off",
-      "why": "It dims the picture by itself.",
-      "causes": ["dimming"]
-    },
-    {
-      "control": "picture-mode",
-      "value": "Filmmaker Mode, else Movie",
-      "why": "It changes the picture least."
-    },
-    {
-      "control": "picture-size",
-      "value": "The whole picture, nothing cut off",
-      "why": "Stretching blurs fine detail.",
-      "causes": ["patches"]
-    },
-    {
-      "control": "sharpness",
-      "value": "0",
-      "why": "It draws bright edges that no print has.",
-      "causes": ["patches"]
-    },
-    {
-      "control": "noise-reduction",
-      "value": "Off",
-      "why": "It smears fine detail.",
-      "causes": ["patches"]
-    },
-    {
-      "control": "motion",
-      "value": "Off",
-      "why": "It invents pictures between the real ones."
+      "causes": [
+        "dimming"
+      ]
     },
     {
       "control": "contrast-enhancer",
       "value": "Off",
       "why": "It changes dark and bright parts by itself.",
-      "causes": ["dimming"]
+      "causes": [
+        "dimming"
+      ]
     },
     {
       "control": "local-dimming",
       "value": "Off, else the lowest",
       "why": "It changes the light behind the picture.",
-      "causes": ["dimming"]
+      "causes": [
+        "dimming"
+      ]
+    },
+    {
+      "control": "picture-size",
+      "value": "The whole picture, nothing cut off",
+      "why": "Stretching blurs fine detail.",
+      "causes": [
+        "patches"
+      ]
+    },
+    {
+      "control": "sharpness",
+      "value": "0",
+      "why": "It draws bright edges that no print has.",
+      "causes": [
+        "patches",
+        "halos"
+      ]
+    },
+    {
+      "control": "noise-reduction",
+      "value": "Off",
+      "why": "It smears fine detail.",
+      "causes": [
+        "patches"
+      ]
+    },
+    {
+      "control": "motion",
+      "value": "Off",
+      "why": "It invents pictures between the real ones.",
+      "no_picture": "The test pictures stand still. It shows in a video with a slow pan."
     },
     {
       "control": "colour-tone",
       "value": "Warm 2, or the warmest",
-      "why": "It is closest to the white that photos are made for."
+      "why": "It is closest to the white that photos are made for.",
+      "no_picture": "Your eyes get used to any white, so there is nothing to compare it with."
+    },
+    {
+      "control": "colour-space",
+      "value": "Automatic",
+      "why": "The widest setting makes skin and grass too strong.",
+      "no_picture": "An eye can't tell how strong a color should be without the real thing beside it."
     },
     {
       "control": "black-level",
       "value": "Automatic",
-      "why": "Photo Wall chooses how black is sent."
+      "why": "Photo Wall chooses how black is sent.",
+      "causes": [
+        "blacks"
+      ]
+    },
+    {
+      "control": "contrast",
+      "value": "Down, a notch at a time",
+      "why": "Too much of it merges the brightest steps into white.",
+      "causes": [
+        "whites"
+      ]
+    },
+    {
+      "control": "colour",
+      "value": "Down, a notch at a time",
+      "why": "Too much of it merges the strongest colors.",
+      "causes": [
+        "colours"
+      ]
+    },
+    {
+      "control": "shadow-detail",
+      "value": "Up, a notch at a time",
+      "why": "It moves only the darkest steps.",
+      "causes": [
+        "blacks"
+      ]
     }
   ],
   "tvs": [
     {
       "maker": "Samsung",
       "controls": {
-        "brightness": {"name": "Brightness", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "input-type": {"name": "Input type", "path": "Connected Devices › this input › Edit"},
-        "game-mode": {"name": "Game Mode", "path": "Settings › All Settings › Connection"},
-        "auto-picture": {"name": "Intelligent Mode", "path": "Settings › All Settings › General & Privacy"},
-        "power-saving": {"name": "Energy saving and Motion Lighting", "path": "Settings › All Settings › General & Privacy › Power"},
-        "picture-mode": {"name": "Picture Mode", "path": "Settings › All Settings › Picture"},
-        "picture-size": {"name": "Picture Size, Fit to screen", "path": "Settings › All Settings › Picture"},
-        "sharpness": {"name": "Sharpness", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "noise-reduction": {"name": "Noise Reduction", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "motion": {"name": "Picture Clarity", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "contrast-enhancer": {"name": "Contrast Enhancer", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "local-dimming": {"name": "Local Dimming", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "colour-tone": {"name": "Color Tone", "path": "Settings › All Settings › Picture › Expert Settings"},
-        "black-level": {"name": "HDMI Black Level", "path": "Settings › All Settings › Picture › Expert Settings"}
+        "brightness": {
+          "name": "Brightness",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "input-type": {
+          "name": "Input type",
+          "path": "Connected Devices › this input › Edit"
+        },
+        "game-mode": {
+          "name": "Game Mode",
+          "path": "Settings › All Settings › Connection"
+        },
+        "auto-picture": {
+          "name": "Intelligent Mode",
+          "path": "Settings › All Settings › General & Privacy"
+        },
+        "power-saving": {
+          "name": "Energy saving and Motion Lighting",
+          "path": "Settings › All Settings › General & Privacy › Power"
+        },
+        "picture-mode": {
+          "name": "Picture Mode",
+          "path": "Settings › All Settings › Picture"
+        },
+        "picture-size": {
+          "name": "Picture Size, Fit to screen",
+          "path": "Settings › All Settings › Picture"
+        },
+        "sharpness": {
+          "name": "Sharpness",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "noise-reduction": {
+          "name": "Noise Reduction",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "motion": {
+          "name": "Picture Clarity",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "contrast-enhancer": {
+          "name": "Contrast Enhancer",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "local-dimming": {
+          "name": "Local Dimming",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "colour-tone": {
+          "name": "Color Tone",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "black-level": {
+          "name": "HDMI Black Level",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "eye-comfort": {
+          "name": "Eye Comfort Mode"
+        },
+        "contrast": {
+          "name": "Contrast",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "colour": {
+          "name": "Color",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "shadow-detail": {
+          "name": "Shadow Detail",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        },
+        "colour-space": {
+          "name": "Color Space Settings",
+          "path": "Settings › All Settings › Picture › Expert Settings"
+        }
       }
     },
     {
       "controls": {
-        "brightness": {"name": "the light behind the picture (Backlight or OLED light)"},
-        "input-type": {"name": "Input type or label"},
-        "game-mode": {"name": "Game mode"},
-        "auto-picture": {"name": "Automatic or AI picture"},
-        "power-saving": {"name": "Energy saving and light sensor"},
-        "picture-mode": {"name": "Picture mode"},
-        "picture-size": {"name": "Picture size or overscan"},
-        "sharpness": {"name": "Sharpness"},
-        "noise-reduction": {"name": "Noise reduction"},
-        "motion": {"name": "Motion smoothing"},
-        "contrast-enhancer": {"name": "Dynamic contrast"},
-        "local-dimming": {"name": "Local dimming"},
-        "colour-tone": {"name": "Color temperature"},
-        "black-level": {"name": "HDMI black level or range"}
+        "brightness": {
+          "name": "the light behind the picture (Backlight or OLED light)"
+        },
+        "input-type": {
+          "name": "Input type or label"
+        },
+        "game-mode": {
+          "name": "Game mode"
+        },
+        "auto-picture": {
+          "name": "Automatic or AI picture"
+        },
+        "power-saving": {
+          "name": "Energy saving and light sensor"
+        },
+        "picture-mode": {
+          "name": "Picture mode"
+        },
+        "picture-size": {
+          "name": "Picture size or overscan"
+        },
+        "sharpness": {
+          "name": "Sharpness"
+        },
+        "noise-reduction": {
+          "name": "Noise reduction"
+        },
+        "motion": {
+          "name": "Motion smoothing"
+        },
+        "contrast-enhancer": {
+          "name": "Dynamic contrast"
+        },
+        "local-dimming": {
+          "name": "Local dimming"
+        },
+        "colour-tone": {
+          "name": "Color temperature"
+        },
+        "black-level": {
+          "name": "HDMI black level or range"
+        },
+        "eye-comfort": {
+          "name": "Eye comfort or night mode"
+        },
+        "contrast": {
+          "name": "Contrast"
+        },
+        "colour": {
+          "name": "Color or saturation"
+        },
+        "shadow-detail": {
+          "name": "Shadow detail, or Brightness where it sets black"
+        },
+        "colour-space": {
+          "name": "Color space or color gamut"
+        }
       }
     }
   ],
   "paths": {
-    "first-evening": ["tv-settings", "black", "grey-band", "holds", "brightness", "greys", "difference"]
+    "first-evening": [
+      "tv-settings",
+      "holds",
+      "black",
+      "grey-band",
+      "whites",
+      "brightness",
+      "room",
+      "greys",
+      "difference"
+    ]
   }
 }
