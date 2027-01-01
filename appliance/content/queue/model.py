@@ -126,14 +126,15 @@ def settled(queue: Queue, choice: str) -> Queue:
     return _waiting(queue, [item for item in queue.waiting if item.choice in (None, choice)])
 
 
-def shown_again(queue: Queue, choice: str, new_id: NewId, *, among: Collection[ItemId] | None = None) -> tuple[Queue, dict[ItemId, ItemId]]:
+def shown_again(queue: Queue, choice: str, new_id: NewId, *, among: Collection[ItemId] | None = None,
+                but: Collection[ItemId] = ()) -> tuple[Queue, dict[ItemId, ItemId]]:
     """The library has nothing new: the Node's own picks shown longest ago wait again, as new items. Those picked
     for `choice`; or, with `among`, those in it whatever they were picked for, and only what is in it counts as
-    waiting. Also each new id with the one it repeats."""
+    waiting; one of `but` never does. Also each new id with the one it repeats."""
     repeats: dict[ItemId, ItemId] = {}
     waiting, shown = list(queue.waiting), list(queue.shown)
     for item in queue.shown:
-        if sum(among is None or each.id in among or each.id in repeats for each in waiting) >= SHOW_AGAIN_BELOW:
+        if sum(each.id not in but and (among is None or each.id in among or each.id in repeats) for each in waiting) >= SHOW_AGAIN_BELOW:
             break
         if item.choice is None or (item.choice != choice if among is None else item.id not in among) or item.show in {each.show for each in waiting}:
             continue

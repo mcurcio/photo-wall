@@ -691,7 +691,7 @@ Its program is `photo-wall-content.service`; its log says what it fetched, never
 
 ### A media service
 
-Optional ([0068](decisions/0068-media-work-anywhere.md)). Each Node makes its own pictures; a media service makes them for it, and is what gives its queue videos ([0069](decisions/0069-videos-in-the-queue.md)), on any machine that reaches Immich and that the Nodes reach. It is the media worker's image with another command, `python -m media.work.service`, on port 8095. It keeps the clips it made of videos, which it can make again; allow it 2 GB of memory.
+Optional ([0068](decisions/0068-media-work-anywhere.md)). Each Node makes its own pictures; a media service makes them for it, and is what gives its queue videos ([0069](decisions/0069-videos-in-the-queue.md)), on any machine that reaches Immich and that the Nodes reach. It is the media worker's image with another command, `python -m media.work.service`, on port 8095. Run one behind an address, not several: each keeps its own clips. It keeps those it made of videos, which it can make again; allow it 2 GB of memory.
 
 | Variable of the service | Holds |
 |---|---|

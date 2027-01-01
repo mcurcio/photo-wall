@@ -58,14 +58,16 @@ def next_turn(queue: FrameQueue, binding: OutputBinding, last: Layer | None, *, 
         ends_early="hold_last" if (length := item.variant.duration) is None or item.seconds <= length + 1e-3 else "loop")
 
 
-def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Collection[str], first: float,
+def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Collection[str], held: Collection[str], first: float,
              now: float, settle: float) -> tuple[Layer, ...]:
     """The turns made for one Frame that still stand by its `queue` (None: it has none), in order. One on
     screen whose item is listed no more, or whose length is now shorter, ends early, `settle` seconds from
     now at the soonest, which the next one's preparing and fade take (`hastened` brings that forward). One not
     begun has the length its item has now, and goes when that is listed no more or shows another crop, and so
     does every one after it, or after one that ends early; so does one whose photo cannot be drawn (`refused`, by variant key), begun or not. `first`:
-    when the first one could begin."""
+    when the first one could begin. While not one file of the queue is `held` (by variant key), what is on screen stays:
+    an older picture is better than dark."""
+    waits = queue is not None and not any(item.variant.key in held for item in queue.listed())
     listed = {item.id: item for item in queue.listed()} if queue is not None else {}
     kept: list[Layer] = []
     for turn in sorted(turns, key=lambda each: each.start):
@@ -75,7 +77,10 @@ def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Colle
                 turn.start > now and not (follows and item is not None and item.crop == turn.crop)):
             break
         whole = now if item is None else item.ends(turn.start, turn.fade_in)
-        end = whole if turn.start > now else min(turn.end, max(whole, now + settle))
+        if item is None and waits:
+            end = turn.end if turn.end > now + settle else now + 2 * settle
+        else:
+            end = whole if turn.start > now else min(turn.end, max(whole, now + settle))
         kept.append(turn if end == turn.end else turn.model_copy(update={"end": end}))
     return tuple(kept)
 

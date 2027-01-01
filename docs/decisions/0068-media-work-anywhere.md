@@ -15,7 +15,7 @@ Until now a Node showed Immich's preview of each photo, 1,440 pixels on its shor
 
 | Word | Meaning |
 |---|---|
-| **Media work** | One thing made from the library's photo or video: today a picture. It is asked for and answered; nothing is kept of it |
+| **Media work** | One thing made from the library's photo or video: today a picture. It is asked for and answered; nothing is kept of a picture; a service keeps the clips it makes of videos ([0069](0069-videos-in-the-queue.md)) |
 | **Picture** | The whole photo as an upright sRGB JPEG, large enough that the Frame's shape cut from it holds the Frame's pixels, and no larger than the photo was |
 | **This Pi's media work** | The program each Pi has for it |
 | **Media service** | The same program somewhere else, for any number of Nodes |

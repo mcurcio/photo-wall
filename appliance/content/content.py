@@ -25,7 +25,7 @@ from appliance.content.choosing.finding import (
     videos_alone,
 )
 from appliance.content.files import ContentFiles
-from appliance.content.making.clips import ClipLine, ClipsOf
+from appliance.content.making.clips import ClipLine, ClipsOf, Resting
 from appliance.content.making.making import CannotMake, Copies, Maker, from_the_preview
 from appliance.content.programme import Programme
 from appliance.content.queue.edit import EditRefused, edited
@@ -88,6 +88,9 @@ AGAIN: Final[tuple[float, ...]] = (5, 15, 60, 300, 900)
 """Seconds before it tries again, after one failure, two, and so on."""
 CLIPS_COMING: Final = 2
 """How many picks of one queue may wait for their clips: each takes minutes, and photos are to be had meanwhile."""
+CLIPS_PICKED: Final = 4
+"""How many picks of one queue may be videos at a time where its source has photos too: a clip comes from another
+machine, which may be away when its turn comes, and then a photo must be there."""
 
 
 class Library(PhotoLibrary, Copies, Protocol):
@@ -150,6 +153,7 @@ class Content:
             if before is not None and _library_of(before) != _library_of(setup):
                 programme = Programme(everyday={frame: only_picks(queue) for frame, queue in programme.everyday.items()})
             programme = _for(programme, setup)
+        self._shelf = self._shelf.tried_again()
         self._wish_again(programme)
         return self.status
 
@@ -250,6 +254,8 @@ class Content:
             first = await anext(parts)                  # so a clip that is not there is a file that is not there
         except (NotDone, StopAsyncIteration) as no:
             if isinstance(no, NotDone) and no.reason == "gone":
+                if self._clip_line is not None:
+                    self._clip_line.failed(service, made.video)     # not at once: it may be lost each time
                 self._put(self._shelf.without_clip(made.variant))
             return None
         return Served(made.variant.media_type, made.variant.size, _rest_of(first, parts))
@@ -260,12 +266,13 @@ class Content:
         """Whom clips are asked of."""
         return None if self._setup is None or self._clips is None else self._setup.media
 
-    def next_clip(self) -> tuple[MediaService, LibraryAsset] | None:
+    def next_clip(self, resting: Resting) -> tuple[MediaService, LibraryAsset] | None:
         service, setup = self._service(), self._setup
         if service is None or setup is None:
             return None
         return next(((service, video) for frame, queue in self._shelf.programme.queues()
-                     if (video := self._shelf.next_coming(queue, self._choice(setup, frame, queue))) is not None), None)
+                     if (video := self._shelf.next_coming(
+                         queue, self._choice(setup, frame, queue), lambda video: resting(service, video))) is not None), None)
 
     def still_wants(self, video: LibraryAsset) -> bool:
         return self._service() is not None and any(
@@ -282,12 +289,12 @@ class Content:
         self._look_again()
 
     def _no_clips_for(self, shelf: Shelf, why: Why, only: LibraryAsset | None = None) -> Shelf:
-        """What waits for a clip (of `only`, or any) never gets it: a pick of the Node's goes, and one that was
-        asked for stays and says `why`."""
-        waited = {item: made for item, made in shelf.made.items() if isinstance(made, Coming) and only in (None, made.video)}
+        """What waits for its turn with a clip, or for one (of `only`, or any), never gets it: a pick of the Node's
+        goes, and one that was asked for stays and says `why`."""
+        waited = {item: made for item, made in shelf.clips_waiting().items() if only in (None, made.video)}
         programme = shelf.programme
-        for made in waited.values():
-            programme = programme.not_picked(made.video.upstream_id)
+        for video in {made.video.upstream_id for made in waited.values() if made.video is not None}:
+            programme = programme.not_picked(video)
         return shelf.with_made({item: CannotBe(why=why) for item in waited}).with_programme(programme)
 
     def presents(self, up: Mapping[Identifier, ItemId]) -> None:
@@ -382,21 +389,24 @@ class Content:
     def _takes_picks(self, setup: OwnShowSetup, queue: Queue, choice: str) -> bool:
         """Whether the queue is short of picks, and can take any now."""
         shelf = self._shelf
-        query = shelf.programme.scene(queue, setup.scene()).query
-        return wants(queue, choice, but=shelf.hopeless() | shelf.coming()) > 0 and (
-            not videos_alone(query) or self._service() is None or self._takes_videos(queue, choice))
+        if self._service() is None or not videos_alone(shelf.programme.scene(queue, setup.scene()).query):
+            return wants(queue, choice, but=shelf.no_help(queue)) > 0
+        return wants(queue, choice, but=shelf.hopeless() | shelf.coming()) > 0 and self._takes_videos(setup, queue, choice)
 
-    def _takes_videos(self, queue: Queue, choice: str) -> bool:
-        coming = self._shelf.coming()
-        return self._service() is not None and sum(
-            item.choice == choice and item.id in coming for item in queue.waiting) < CLIPS_COMING
+    def _takes_videos(self, setup: OwnShowSetup, queue: Queue, choice: str) -> bool:
+        shelf = self._shelf
+        coming, clips = shelf.coming(), shelf.clips_waiting()
+        picks = [item.id for item in queue.waiting if item.choice == choice]
+        return self._service() is not None and sum(item in coming for item in picks) < CLIPS_COMING and (
+            sum(item in clips for item in picks) < CLIPS_PICKED
+            or videos_alone(shelf.programme.scene(queue, setup.scene()).query))
 
     def _go_round(self, setup: OwnShowSetup) -> None:
         """Where the library brought nothing new, what was shown waits again; while it is away, what has its file."""
         shelf = self._shelf
         for frame, queue in shelf.programme.queues():
             again, repeats = shown_again(queue, self._choice(setup, frame, queue), self._new_id,
-                                         among=None if self._away is None else shelf.ready())
+                                         among=None if self._away is None else shelf.ready(), but=shelf.no_help(queue))
             if repeats:
                 made = {new: shelf.made[old] for new, old in repeats.items() if old in shelf.made}
                 shelf = shelf.with_made(made).with_programme(shelf.programme.changed(queue.id, lambda _, again=again: again))
@@ -427,7 +437,7 @@ class Content:
         programme = shelf.programme.taken_over(shelf.ready(), self._barren)
         if programme is not shelf.programme:
             shelf = shelf.with_programme(programme)
-        if self._service() is None and shelf.coming():
+        if self._service() is None and shelf.clips_waiting():
             shelf = self._no_clips_for(shelf, "needs-a-media-service")
         self._shelf = shelf
         self._files.keep_shelf(shelf)
@@ -466,7 +476,7 @@ class _Looks:
                                                     videos=content._service() is not None)) as found:
                     async for each in found:
                         video = each.asset.kind == "video"
-                        if video and not content._takes_videos(self._queue(queue_id), choice):
+                        if video and not content._takes_videos(setup, self._queue(queue_id), choice):
                             continue
                         try:
                             made = self._comes(each, frame) if video else await self._made(each, frame)
@@ -498,7 +508,8 @@ class _Looks:
         while (wanted := self._next_to_make()) is not None:
             item, frame = wanted
             try:
-                chosen = await choose_asked(self.library, self._setup, frame, item.show)
+                chosen = await choose_asked(self.library, self._setup, frame, item.show,
+                                            videos=content._service() is not None)
                 video = chosen.asset.kind == "video"
                 if video and item.show in content._no_clip:
                     raise CannotMake(content._no_clip[item.show])

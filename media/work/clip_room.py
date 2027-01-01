@@ -22,12 +22,13 @@ from media.models import MediaError
 from media.prepare import Preparer
 from media.work.bench import Originals
 from media.work.clip import CLIP_BYTES, Clip, ClipWanted
-from media.work.model import NotDone, reason_of
+from media.work.model import NotDone, Reason, reason_of
 
 log = logging.getLogger(__name__)
 
 PART_BYTES: Final = 256 * 1024
 _MAKING: Final = "making-"
+REFUSED_KEPT: Final = 10_000
 
 Make = Callable[[ClipWanted, Path], Awaitable[Clip]]
 """Makes the clip at the path, which is not there yet. NotDone."""
@@ -47,6 +48,7 @@ class ClipRoom:
         self._make, self._recipe, self._folder, self._keeps = make, recipe, folder, keeps
         self._room = asyncio.Semaphore(at_once)
         self._works: dict[str, _Work] = {}
+        self._refused: dict[str, None] = {}                    # what no clip can be made of: each costs a whole download
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         for left in folder.glob(f"{_MAKING}*"):
             shutil.rmtree(left, ignore_errors=True)
@@ -65,6 +67,8 @@ class ClipRoom:
         if (kept := self._kept.get(name)) is not None:
             self._used(name)
             return kept
+        if name in self._refused:
+            raise NotDone("unreadable")
         work = self._works.get(name)
         if work is None:
             work = self._works[name] = _Work(asyncio.create_task(self._made(name, wanted)))
@@ -87,6 +91,8 @@ class ClipRoom:
                 raise FileNotFoundError
             file = self._path(name).open("rb")
         except FileNotFoundError:
+            if name is not None:
+                self._forget(name)                             # someone emptied the folder: it is made again when asked for
             raise NotDone("gone") from None
         with file:                                             # it can still be read once its name is gone
             self._used(name)
@@ -102,6 +108,10 @@ class ClipRoom:
                 record.write_text(clip.model_dump_json())
                 os.replace(folder / "clip.mp4", self._path(name))
                 os.replace(record, self._path(name).with_suffix(".json"))
+            except NotDone as no:
+                if no.reason == "unreadable":
+                    self._refused = dict.fromkeys([*self._refused, name][-REFUSED_KEPT:])
+                raise
             except OSError as error:
                 log.warning("media work: no clip could be kept (%s)", type(error).__name__)
                 raise NotDone("lost") from None
@@ -134,6 +144,14 @@ class ClipRoom:
         return self._folder / f"{name}.mp4"
 
 
+def _reason(error: MediaError) -> Reason:
+    """`unreadable` is the last word on a video, so it is said of the file alone: a full disk, or a conversion that ran
+    out of time, may go better later."""
+    reason = reason_of(error)
+    passing = error.status == "unavailable" and error.code != "asset_unavailable"
+    return "lost" if reason == "unreadable" and passing else reason
+
+
 def prepared(library: Callable[[], Originals], preparer: Preparer) -> Make:
     """`Make`: from the video as it was recorded, by the recipe Central's own copies are made with."""
     async def make(wanted: ClipWanted, to: Path) -> Clip:
@@ -144,7 +162,7 @@ def prepared(library: Callable[[], Originals], preparer: Preparer) -> Make:
             ready = (await preparer.prepare_rendition(wanted.video, fetched, to)).ready
         except MediaError as error:
             log.info("media work: no clip: %s", error.code)
-            raise NotDone(reason_of(error)) from None
+            raise NotDone(_reason(error)) from None
         except LibraryUnavailable:
             raise NotDone("library-away") from None
         finally:

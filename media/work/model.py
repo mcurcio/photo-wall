@@ -19,12 +19,12 @@ PICTURE_BYTES: Final = 2_500_000
 """The largest picture: a Node holds up to fifty in memory. One that comes out larger is made again, less fine."""
 PICTURE_RECIPE: Final = "photo-wall media work: picture, sRGB JPEG, 2"
 """Names what a picture is made like; new when it is made otherwise."""
-_AWAY: Final = frozenset({"upstream_unavailable", "upstream_timeout", "upstream_permission"})
+_AWAY: Final = frozenset({"upstream_unavailable", "upstream_timeout", "upstream_permission", "asset_permission"})
 
 
 def reason_of(error: MediaError) -> Reason:
     """What the library's client met, in this work's words."""
-    return "library-away" if error.code in _AWAY else "gone" if error.code == "asset_changed" else "unreadable"
+    return "library-away" if error.code in _AWAY else "gone" if error.code in ("asset_changed", "asset_missing") else "unreadable"
 
 
 class NotDone(Exception):

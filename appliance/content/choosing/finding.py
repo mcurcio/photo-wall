@@ -119,9 +119,10 @@ async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: 
         yield Chosen(asset=asset, crop=crop)
 
 
-async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str) -> Chosen:
+async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str, *,
+                       videos: bool = False) -> Chosen:
     """The photo someone asked for, whatever the Scene's source and rules say of it: one that does not fit the
-    Frame is cropped at its middle. CannotShow; LibraryUnavailable as `find`."""
+    Frame is cropped at its middle. `videos` as `find`. CannotShow; LibraryUnavailable as `find`."""
     anything = SourceQuery(connection_ref=setup.library.connection_ref, partners=True)
     try:
         item, revision = await library.revision_now(canonical_uuid(show))
@@ -131,7 +132,7 @@ async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFra
         if isinstance(error.problem, UnexpectedAnswer) and error.problem.detail != "forbidden":
             raise CannotShow("gone") from None
         raise
-    if item.kind == "video" and setup.media is None:
+    if item.kind == "video" and not videos:
         raise CannotShow("needs-a-media-service")
     if item.kind is None:
         raise CannotShow("not-a-photo")

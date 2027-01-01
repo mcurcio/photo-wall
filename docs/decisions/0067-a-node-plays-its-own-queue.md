@@ -16,7 +16,7 @@ So a Node has one way to play: **its own queue for each Frame**. The Node fills 
 
 | Word | Meaning |
 |---|---|
-| **Item** | One photo in one queue, with an id for life. The same photo queued twice is two items |
+| **Item** | One photo, or video ([0069](0069-videos-in-the-queue.md)), in one queue, with an id for life. The same photo queued twice is two items |
 | **Queue** | What waits for a Frame, in order; what is **up**; and the last few **shown** |
 | **Pick** | An item the Node added by itself, from its Scene. The Node adds picks at the end while fewer than 8 items wait, and picks none of the last 48 shown; a smaller source comes round again, the longest shown first |
 | **Everyday queue** | The queue a Frame shows when nobody asked for anything else |

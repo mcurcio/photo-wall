@@ -37,7 +37,8 @@ class House(Alone):
             self.executor.accept_queues(self.pi.stated)
             for variant in self.executor.own_wanted():
                 served = await self.pi.content.file(variant.path)
-                assert served is not None
+                if served is None:                      # it asks again, as the real one does
+                    continue
                 self.executor.acquire_own(variant, [part async for part in served.parts], sha256=variant.sha256, size=variant.size)
             self.executor.prepare_imminent()
             self.executor.tick()

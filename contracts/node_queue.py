@@ -66,6 +66,11 @@ class ReadyItem(Model):
         """When a turn that begins to show at `start` is over."""
         return start + self.seconds + (fade_in if self.variant.duration is None else 0)
 
+    @property
+    def longest_lead(self) -> float:
+        """The longest cross-fade its turn has room for: a video's turn holds both of its own."""
+        return self.seconds / (1 if self.variant.duration is None else 2)
+
 
 class FrameQueue(Model):
     """`up`: what the Frame shows, or showed when something else took it; None once it was skipped. `items`: what
@@ -83,7 +88,7 @@ class FrameQueue(Model):
         listed = self.listed()
         if not listed or len({item.id for item in listed}) != len(listed):
             raise ValueError("a queue lists each item once, and at least one")
-        if any(self.lead > item.seconds / (1 if item.variant.duration is None else 2) for item in listed):
+        if any(self.lead > item.longest_lead for item in listed):
             raise ValueError("a queue's lead exceeds a turn")
         return self
 

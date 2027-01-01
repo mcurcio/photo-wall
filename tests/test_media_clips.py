@@ -135,9 +135,38 @@ def test_what_a_stop_left_half_done_is_not_taken_for_a_clip(tmp_path):
     asyncio.run(check())
 
 
-def test_a_clip_is_asked_of_a_video_alone():
+def test_a_clip_whose_file_someone_removed_is_made_again(tmp_path):
+    async def check():
+        make = Maker()
+        clips = room(tmp_path, make)
+        clip = await clips.clip(wanted())
+        for file in tmp_path.iterdir():
+            file.unlink()
+        with pytest.raises(NotDone, match="gone"):
+            await read(clips, clip.sha256)
+        assert await clips.clip(wanted()) == clip and len(make.made) == 2
+        assert await read(clips, clip.sha256)
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("reason, tries", [("unreadable", 1), ("lost", 2), ("library-away", 2)])
+def test_what_cannot_be_read_is_fetched_once_and_what_failed_for_now_again(tmp_path, reason, tries):
+    async def check():
+        make = Maker()
+        make.refuses = NotDone(reason)
+        clips = room(tmp_path, make)
+        for _ in range(2):
+            with pytest.raises(NotDone, match=reason):
+                await clips.clip(wanted())
+        assert len(make.made) == tries
+    asyncio.run(check())
+
+
+def test_a_clip_is_asked_of_a_video_alone_and_is_no_longer_than_any_converted():
     with pytest.raises(ValidationError):
         ClipWanted(video=library_asset(1))
+    with pytest.raises(ValidationError):
+        Clip(sha256="0" * 64, size=1, width=1, height=1, duration=90_000)
 
 
 # The door ------------------------------------------------------------------------------------------------
@@ -272,6 +301,8 @@ def test_a_phones_video_becomes_what_the_players_play(tmp_path):
 
 
 @pytest.mark.parametrize("error, reason", [(MediaError("upstream_timeout"), "library-away"), (MediaError("asset_changed"), "gone"),
+                                           (MediaError("asset_missing"), "gone"), (MediaError("asset_permission", "permission"), "library-away"),
+                                           (MediaError("staging_io"), "lost"), (MediaError("preparation_timeout"), "lost"),
                                            (MediaError("unsupported_color", "incompatible"), "unreadable")])
 def test_what_stands_in_the_way_is_told_in_the_works_own_words(tmp_path, error, reason):
     async def check():

@@ -29,8 +29,8 @@ from contracts.node_queue import (
 SHOWN_FILES: Final = 4
 """How many of the last shown keep their file: what a Node goes round while the library is away."""
 CLIPS_TOLD: Final = 2
-"""The Player is told of no more clips ahead than this, and of nothing past them: it holds what it is told of in
-memory, and a clip can be as large as a dozen photos."""
+"""The Player is told of no more clips ahead than this: it holds what it is told of in memory, and a clip can be as
+large as a dozen photos. Whatever lies past them it is told of, so a clip it cannot fetch never holds up a photo."""
 
 
 class Made(Model):
@@ -80,20 +80,49 @@ class Shelf(Model):
         """How many photos and videos there are to show."""
         return len({made.variant.sha256 for made in self.made.values() if isinstance(made, Made)})
 
-    def next_coming(self, queue: Queue, choice: str) -> LibraryAsset | None:
-        """The first video whose clip is wanted; not one that was picked for another choice."""
-        return next((made.video for item in queue.waiting if item.choice in (None, choice)
-                     and isinstance(made := self.made.get(item.id), Coming)), None)
+    def next_coming(self, queue: Queue, choice: str, resting: Callable[[LibraryAsset], bool]) -> LibraryAsset | None:
+        """The first video whose clip is wanted, and not in `resting`; not one that was picked for another choice, nor
+        one with AHEAD clips made in front of it: the media service keeps only so many."""
+        ready = 0
+        for item in queue.waiting:
+            made = self.made.get(item.id)
+            if isinstance(made, Coming) and item.choice in (None, choice) and not resting(made.video):
+                return made.video
+            ready += isinstance(made, Made) and made.video is not None
+            if ready >= AHEAD:
+                break
+        return None
+
+    def clips_waiting(self) -> dict[ItemId, Made | Coming]:
+        """The items that wait for their turn with a clip, or for one."""
+        waiting = {item.id for _, queue in self.programme.queues() for item in queue.waiting}
+        return {item: made for item, made in self.made.items()
+                if item in waiting and isinstance(made, Made | Coming) and made.video is not None}
+
+    def clips_spare(self, queue: Queue) -> set[ItemId]:
+        """The clips that are ready behind the first CLIPS_TOLD."""
+        return {item.id for item in queue.waiting
+                if isinstance(made := self.made.get(item.id), Made) and made.video is not None} - {
+                    item.id for item in self._first_clips(queue)}
+
+    def _first_clips(self, queue: Queue) -> list[Item]:
+        return [item for item in queue.waiting
+                if isinstance(made := self.made.get(item.id), Made) and made.video is not None][:CLIPS_TOLD]
+
+    def no_help(self, queue: Queue) -> set[ItemId]:
+        """What waits and cannot be counted on to follow: nothing is made of it, or not yet, or the Player is not told."""
+        return self.hopeless() | self.coming() | self.clips_spare(queue)
 
     def soon(self, queue: Queue) -> tuple[Item, ...]:
-        """The next AHEAD that can be shown or may yet be: what is made ready."""
-        hopeless = self.hopeless()
-        return tuple(item for item in queue.waiting if item.id not in hopeless)[:AHEAD]
+        """The next AHEAD that can be shown or may yet be: what is made ready. Videos that wait for their clips, and
+        clips past the first few, take no photo's place."""
+        others = self.no_help(queue)
+        return tuple(item for item in queue.waiting if item.id not in others)[:AHEAD]
 
     def ahead(self, queue: Queue) -> tuple[Item, ...]:
         """The next AHEAD that are ready: what the Player is told. While the library is away they reach past those
         that cannot be made now."""
-        ready = self.ready()
+        ready = self.ready() - self.clips_spare(queue)
         return tuple(item for item in queue.waiting if item.id in ready)[:AHEAD]
 
     def next_to_make(self, queue: Queue, shape: str) -> Item | None:
@@ -103,7 +132,8 @@ class Shelf(Model):
         def is_made(item: Item) -> bool:
             made = self.made.get(item.id)
             return isinstance(made, Made | Coming) and (item.choice is not None or made.shape == shape)
-        return next((item for item in self.soon(queue) if not is_made(item)), None)
+        asked_for = {item.id for item in self.soon(queue)} | self.clips_waiting().keys()
+        return next((item for item in queue.waiting if item.id in asked_for and not is_made(item)), None)
 
     # How it changes ---------------------------------------------------------------------------------------
 
@@ -113,7 +143,7 @@ class Shelf(Model):
         kept: set[ItemId] = set()
         for _, queue in programme.queues():
             kept |= {item.id for item in (*queue.shown[-SHOWN_FILES:], *(() if queue.up is None else (queue.up,)), *self.ahead(queue))}
-            kept |= {item.id for item in queue.waiting} & (self.hopeless() | self.coming())
+            kept |= {item.id for item in queue.waiting} & self.no_help(queue)
         return self.model_copy(update={"programme": programme,
                                        "made": {item: made for item, made in self.made.items() if item in kept}})
 
@@ -127,10 +157,13 @@ class Shelf(Model):
 
     def without_clip(self, clip: Variant) -> Self:
         """The media service keeps it no more: the items that still wait for their turn wait for it to be made again."""
-        waiting = {item.id for _, queue in self.programme.queues() for item in queue.waiting}
         return self.with_made({item: Coming(video=made.video, crop=made.crop, shape=made.shape)
-                               for item, made in self.made.items() if item in waiting and isinstance(made, Made)
+                               for item, made in self.clips_waiting().items() if isinstance(made, Made)
                                and made.video is not None and made.variant.key == clip.key})
+
+    def tried_again(self) -> Self:
+        """Nothing is hopeless any more: what stood in the way may be gone."""
+        return self.model_copy(update={"made": {item: made for item, made in self.made.items() if not isinstance(made, CannotBe)}})
 
     def with_files(self, exists: Callable[[str], bool]) -> Self:
         """What is left once some files are not there: those are made again."""
@@ -156,12 +189,11 @@ class Shelf(Model):
                                    seconds=item.stays or (scene.seconds if (plays := made.variant.duration) is None
                                                           else whole_turn(plays)))
                          for item in items if isinstance(made := self.made.get(item.id), Made))
-        up, items = ready(() if queue.up is None else (queue.up,)), _told(ready(self.ahead(queue)))
+        up, items = ready(() if queue.up is None else (queue.up,)), ready(self.ahead(queue))
         if not (up or items):
             return None
         return FrameQueue(output_id=output, up=up[0] if up else None, items=items,
-                          lead=min(scene.lead, *(item.seconds / (1 if item.variant.duration is None else 2)
-                                                 for item in (*up, *items))))
+                          lead=min(scene.lead, *(item.longest_lead for item in (*up, *items))))
 
     def view(self, queue: Queue, frame: Identifier, everyday: Scene, *, picks: Picks, on_screen: bool) -> QueueView:
         """For whoever asks."""
@@ -190,11 +222,6 @@ class Shelf(Model):
 def whole_turn(plays: float) -> float:
     """How long a video stays with no time of its own: once through, or as often as the shortest turn needs."""
     return plays * max(1, math.ceil(SECONDS_MIN / plays))
-
-
-def _told(items: tuple[ReadyItem, ...]) -> tuple[ReadyItem, ...]:
-    clips = [place for place, item in enumerate(items, 1) if item.variant.duration is not None]
-    return items[:clips[CLIPS_TOLD - 1]] if len(clips) >= CLIPS_TOLD else items
 
 
 __all__ = ["CannotBe", "Coming", "Made", "Shelf"]

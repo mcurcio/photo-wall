@@ -9,10 +9,12 @@ from typing import Final, Protocol, Self
 from pydantic import Field, model_validator
 
 from central.photo_library.model import LibraryAsset
-from contracts.models import Digest, Model, Positive
+from contracts.models import Digest, Model
 
 CLIP_BYTES: Final = 40 * 1024**2
 """The largest: what a Player plays is at most 32 MiB (contracts/playback_profile.py), and an encoder may run a little over."""
+CLIP_SECONDS: Final = 600
+"""The longest: no video over 5 minutes is converted (media/limits.py), and a clip may run a little over."""
 
 
 class ClipWanted(Model):
@@ -33,7 +35,7 @@ class Clip(Model):
     size: int = Field(gt=0, le=CLIP_BYTES)
     width: int = Field(gt=0, le=16384)
     height: int = Field(gt=0, le=16384)
-    duration: Positive
+    duration: float = Field(gt=0, le=CLIP_SECONDS, allow_inf_nan=False)
 
 
 class Clips(Protocol):
@@ -48,4 +50,4 @@ class Clips(Protocol):
         ...
 
 
-__all__ = ["CLIP_BYTES", "Clip", "ClipWanted", "Clips"]
+__all__ = ["CLIP_BYTES", "CLIP_SECONDS", "Clip", "ClipWanted", "Clips"]
