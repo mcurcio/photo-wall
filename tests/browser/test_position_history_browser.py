@@ -122,9 +122,8 @@ class HistorySessions(LightingSessions):
             route.fulfill(status=409, json={"error": "trial_sequence_conflict"})
             return
         calibration, lighting = restored_draft(entry, base_revision=self.row["calibration_revision"])
-        self._draft = lighting.model_dump(mode="json")
         self.row.update(sequence=self.row["sequence"] + 1, calibration=calibration.model_dump(mode="json"),
-                        restored_from=str(entry.entry_id))
+                        lighting=lighting.model_dump(mode="json"), restored_from=str(entry.entry_id))
         self._candidate()
         route.fulfill(json=dict(self.row, touched_at=1000.0, hard_expires_at=1000.0 + self.window))
 
