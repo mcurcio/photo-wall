@@ -1,4 +1,4 @@
-"""Videos in a Node's queue (decision 0069): picked and asked for, made into clips elsewhere while the photos go on, and
+"""Videos in a Node's queue (decision 0070): picked and asked for, made into clips elsewhere while the photos go on, and
 played whole."""
 from __future__ import annotations
 

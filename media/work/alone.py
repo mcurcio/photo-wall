@@ -1,4 +1,4 @@
-"""One piece of work in a program of its own that ends with it (decision 0068): its memory goes back whole, a file
+"""One piece of work in a program of its own that ends with it (decision 0069): its memory goes back whole, a file
 that crashes the decoder takes nothing else along, and giving up stops it."""
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Media work asked of a door (decisions 0068 and 0069): this machine's own, by its socket, or a service's, by its address."""
+"""Media work asked of a door (decisions 0069 and 0070): this machine's own, by its socket, or a service's, by its address."""
 from __future__ import annotations
 
 import json

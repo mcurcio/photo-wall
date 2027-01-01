@@ -1,4 +1,4 @@
-"""Media work over HTTP (decisions 0068 and 0069): `POST /v1/picture`, one answer a connection. The connection is the
+"""Media work over HTTP (decisions 0069 and 0070): `POST /v1/picture`, one answer a connection. The connection is the
 work: whoever hangs up stops it. Where clips are made too, `POST /v1/clip` answers at once that it was heard, then an
 empty line every few seconds while it is made, and last a line with what came of it; `GET /v1/clips/<sha256>` is its
 file. With a `key`, only who sends it is heard; `GET /healthz` says to anyone that the program runs."""

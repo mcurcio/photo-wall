@@ -16,7 +16,7 @@ So a Node has one way to play: **its own queue for each Frame**. The Node fills 
 
 | Word | Meaning |
 |---|---|
-| **Item** | One photo, or video ([0069](0069-videos-in-the-queue.md)), in one queue, with an id for life. The same photo queued twice is two items |
+| **Item** | One photo, or video ([0070](0070-videos-in-the-queue.md)), in one queue, with an id for life. The same photo queued twice is two items |
 | **Queue** | What waits for a Frame, in order; what is **up**; and the last few **shown** |
 | **Pick** | An item the Node added by itself, from its Scene. The Node adds picks at the end while fewer than 8 items wait, and picks none of the last 48 shown; a smaller source comes round again, the longest shown first |
 | **Everyday queue** | The queue a Frame shows when nobody asked for anything else |
@@ -43,12 +43,12 @@ flowchart TD
 | `appliance/content/queue` | The order, and the rules of an edit. Pure | Immich, files, Scenes, screens |
 | `appliance/content/programme.py` | The everyday queue and a Show now over it. Pure | How a photo is found |
 | `appliance/content/choosing` | Which of the library's photos suit, and where each is cropped | The order they show in, or how a file is made |
-| `appliance/content/making` | The file the Player shows, and who is asked to make it ([0068](0068-media-work-anywhere.md)) | Why a photo was chosen |
+| `appliance/content/making` | The file the Player shows, and who is asked to make it ([0069](0069-media-work-anywhere.md)) | Why a photo was chosen |
 | `appliance/content/shelf.py` | Which items have a file, and what is said of them to the Player and to askers. Pure | Immich, the disk |
 | `player/queue_turns.py` | When an item shows, and the fade into it. Pure | What is in the queue, or why |
 | `contracts/node_queue.py` | The two languages spoken about a queue: to the Player, and to askers | Any rule |
 
-The import contracts in `pyproject.toml` keep each from reaching the others. The queue and choosing and making a photo know nothing of each other, so each can be replaced alone: the media work of [0068](0068-media-work-anywhere.md) changed `making`, and touched no queue.
+The import contracts in `pyproject.toml` keep each from reaching the others. The queue and choosing and making a photo know nothing of each other, so each can be replaced alone: the media work of [0069](0069-media-work-anywhere.md) changed `making`, and touched no queue.
 
 ## Asking a Node
 
@@ -108,11 +108,11 @@ The Node shows what it holds and then goes round its last picks, about eight pho
 
 ## Costs and limits
 
-- **Memory.** Files are kept of what is up, the next eight and the last four shown: thirteen a queue, whatever its length, and so at most twenty-six a Frame during a Show now (and thirty-nine for the moments one Show now takes over from another), against twelve before. Since [0068](0068-media-work-anywhere.md) each is 2 to 4 MB on a 4K Frame, and Content's limit is 224 MiB for it. Content's peak on one real Pi was 92 MiB shortly after a start, before both changes; `memory_peak:content` ([runbook](../runbook.md)) says what it is after.
+- **Memory.** Files are kept of what is up, the next eight and the last four shown: thirteen a queue, whatever its length, and so at most twenty-six a Frame during a Show now (and thirty-nine for the moments one Show now takes over from another), against twelve before. Since [0069](0069-media-work-anywhere.md) each is 2 to 4 MB on a 4K Frame, and Content's limit is 224 MiB for it. Content's peak on one real Pi was 92 MiB shortly after a start, before both changes; `memory_peak:content` ([runbook](../runbook.md)) says what it is after.
 - **Who asked is what the asker says.** The bus has no names of its own yet, so a program could call itself a person. Everything on the Pi, and Central, is Photo Wall's own today.
 - **Who may ask:** programs on the Pi, and Central. The home network's read-only door can neither ask nor read an Immich id: those cross in method calls alone, and no stream keeps them.
 - **Everything asked is in memory,** kept across a restart of Content, and gone when the Pi is off. A Pi that starts again has its Scene, not its edits.
 - A Show now uses the library and the fit rule of the setup Central sent, so a Node that was never given a Photo source cannot have one.
-- **Videos:** [0069](0069-videos-in-the-queue.md).
+- **Videos:** [0070](0070-videos-in-the-queue.md).
 - **Not built yet, in this order:** videos a Pi plays as recorded, with no service; what stands out and faces found on the Pi; then Central's plan is taken out.
 - **Left for later:** going back to the picture before, pausing, an item at a given time, one queue across several Pis.

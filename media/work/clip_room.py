@@ -1,4 +1,4 @@
-"""Where clips are made and kept (decision 0069): a room of their own, so a conversion of minutes holds up no photo.
+"""Where clips are made and kept (decision 0070): a room of their own, so a conversion of minutes holds up no photo.
 Each is made once by the wall's own recipe (media/prepare.py), however many ask, and kept on disk until newer ones need
 the space; what was made before a restart is still there after it."""
 from __future__ import annotations

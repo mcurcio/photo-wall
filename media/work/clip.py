@@ -1,4 +1,4 @@
-"""The clip: a video of the library as a file every Node's Player plays (decision 0069). What may be asked, and what is
+"""The clip: a video of the library as a file every Node's Player plays (decision 0070). What may be asked, and what is
 answered. It takes minutes where a picture takes a second, and its file is large, so it is asked apart from
 `MediaWork`: whoever does it keeps the file, says what it is called, and hands it over when it is fetched."""
 from __future__ import annotations

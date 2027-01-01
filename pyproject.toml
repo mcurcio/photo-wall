@@ -473,7 +473,7 @@ layers = ["runner | workshop", "content", "files | server", "shelf", "programme 
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-# Decision 0068: one program, on a Pi or as a service. It knows a photo, the library's client and pixels, never who
+# Decision 0069: one program, on a Pi or as a service. It knows a photo, the library's client and pixels, never who
 # asks, what it is for, or where it runs; only the service's own entry reads a deployment's settings.
 name = "Media work knows neither a queue nor Central's stores"
 type = "forbidden"
@@ -483,7 +483,7 @@ forbidden_modules = ["appliance", "player", "nodeapi", "central.infra", "central
                      "psycopg", "procrastinate", "cv2", "central.photo_library.own_show", "contracts.node_queue"]
 
 [[tool.importlinter.contracts]]
-# Decision 0069: a Pi has neither ffmpeg nor what media/prepare.py stands on.
+# Decision 0070: a Pi has neither ffmpeg nor what media/prepare.py stands on.
 name = "Only where clips are made is the conversion reached"
 type = "forbidden"
 source_modules = ["appliance.content", "media.work.client", "media.work.door", "media.work.bench", "media.work.clip"]

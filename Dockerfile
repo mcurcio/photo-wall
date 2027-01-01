@@ -135,7 +135,7 @@ RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0700 \
 # the hub reads it. Owned by the runtime identity so a fresh Docker volume mounted here is populated
 # writable for `wall`; nothing in it outlives a hub start (E3b design §12).
 RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0755 /var/lib/photo-wall/hub
-# The media service's clips (decision 0069, compose.yaml `media`), so a fresh volume there is writable for `wall` too.
+# The media service's clips (decision 0070, compose.yaml `media`), so a fresh volume there is writable for `wall` too.
 RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0700 /var/lib/photo-wall/clips
 VOLUME ${PHOTO_WALL_CACHE_ROOT}
 USER wall

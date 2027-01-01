@@ -121,7 +121,7 @@ def test_the_media_cache_fits_the_players_tmp_and_the_app_line() -> None:
 
 def test_the_content_line_is_what_a_board_holds_beyond_the_fixed_lines() -> None:
     # Design-r3 §2.4 after E2c (brief §3(b)), less the manager image (S4c-2b-ii), the log reader's 48
-    # (decision 0051), Content's 224 (decision 0063) and this Pi's media work's 288 (decision 0068): fixed
+    # (decision 0051), Content's 224 (decision 0063) and this Pi's media work's 288 (decision 0069): fixed
     # 3960 MiB; the measured 4 GB board and the class floor.
     assert content_line(4045 * MIB) == 85 * MIB
     assert content_line(3968 * MIB) == 8 * MIB

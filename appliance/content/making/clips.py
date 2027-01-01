@@ -1,4 +1,4 @@
-"""The clips this Node waits for (decision 0069), one at a time, apart from its photos. A media service makes each and
+"""The clips this Node waits for (decision 0070), one at a time, apart from its photos. A media service makes each and
 keeps its file: a Pi has no room for a conversion, nor to hold what its Player holds already, so a clip's bytes only
 pass through, when the Player fetches them."""
 from __future__ import annotations

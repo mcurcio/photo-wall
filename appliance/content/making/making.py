@@ -1,5 +1,5 @@
 """The one way the rest of Content has a file made (decision 0067): `Maker`. `Workshops` has it made as sharp as the
-Frame, by media work (decision 0068): a service when the Node was given one, else this Pi's own. What neither makes is
+Frame, by media work (decision 0069): a service when the Node was given one, else this Pi's own. What neither makes is
 made here `from_the_preview`, smaller: a photo that is less sharp is better than none."""
 from __future__ import annotations
 

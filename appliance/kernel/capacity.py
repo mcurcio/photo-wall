@@ -139,7 +139,7 @@ LINES: Final[tuple[MemoryLine, ...]] = (
                cgroup="photowallcontent.slice"),
     MemoryLine("content-program", 224 * MIB, "the slice's whole line", cgroup="photo-wall-content.service",
                parent="content"),
-    # This Pi's media work (decision 0068): nothing between two photos, and one photo's memory while it is made.
+    # This Pi's media work (decision 0069): nothing between two photos, and one photo's memory while it is made.
     MemoryLine("media", 288 * MIB, "M 234 making a 3840 x 2880 picture of a 12-megapixel photo, every program of it "
                "together, on an x86-64 cloud machine (2027-01-01), + 25 the photo's copies, files; not yet on a Pi",
                cgroup="photowallmedia.slice"),

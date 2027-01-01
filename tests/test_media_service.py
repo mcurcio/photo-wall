@@ -1,4 +1,4 @@
-"""The media service (decision 0068): what Central offers the Nodes, and the service's own program."""
+"""The media service (decision 0069): what Central offers the Nodes, and the service's own program."""
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +44,8 @@ def test_a_service_set_wrong_is_not_offered_and_the_log_names_no_key(changes, ca
     {"PHOTO_WALL_IMMICH_URL": ""}, {"PHOTO_WALL_MEDIA_SERVICE_KEY": ""}, {"PHOTO_WALL_MEDIA_SERVICE_AT_ONCE": "0"},
     {"PHOTO_WALL_MEDIA_SERVICE_AT_ONCE": "many"}, {"PHOTO_WALL_MEDIA_SERVICE_CLIPS_MB": "-1"},
     {"PHOTO_WALL_MEDIA_SERVICE_CLIPS": "/dev/null/clips"}])
-def test_the_program_does_not_start_on_a_setting_that_is_missing_or_wrong(changes):
+def test_the_program_does_not_start_on_a_setting_that_is_missing_or_wrong(changes, monkeypatch):
+    monkeypatch.setattr(service, "Preparer", lambda: None)           # as where there is an ffmpeg
     with pytest.raises(ValueError) as refused:
         service.door_from({**RUN, **changes})
     assert KEY not in str(refused.value) and "synthetic-immich-key" not in str(refused.value)

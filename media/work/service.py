@@ -1,5 +1,5 @@
-"""Media work as a service of its own (decision 0068): `python -m media.work.service`. It needs the photo library and
-nothing of Central's: no database and no message bus. It keeps the clips it made (decision 0069) in a folder of its own.
+"""Media work as a service of its own (decision 0069): `python -m media.work.service`. It needs the photo library and
+nothing of Central's: no database and no message bus. It keeps the clips it made (decision 0070) in a folder of its own.
 
 | Variable | Holds |
 |---|---|

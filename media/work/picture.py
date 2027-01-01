@@ -1,4 +1,4 @@
-"""A still as a Player shows it (decision 0068): an sRGB JPEG of the size asked for, upright, holding pixels only.
+"""A still as a Player shows it (decision 0069): an sRGB JPEG of the size asked for, upright, holding pixels only.
 Nothing is made larger than it was."""
 from __future__ import annotations
 

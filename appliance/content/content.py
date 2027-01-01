@@ -1,4 +1,4 @@
-"""Content, the Node's own programme of photos and videos (decisions 0063, 0067 and 0069). It holds what Central set it up with,
+"""Content, the Node's own programme of photos and videos (decisions 0063, 0067 and 0070). It holds what Central set it up with,
 keeps each queue full, makes ready what others put there, answers what is asked of the queues, and states to the
 Player what each Frame shows next.
 

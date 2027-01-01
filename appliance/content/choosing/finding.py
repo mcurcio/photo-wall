@@ -1,4 +1,4 @@
-"""Finding photos and videos for one Frame (decisions 0063, 0067 and 0069): a few of the source's at random from Immich, then for each,
+"""Finding photos and videos for one Frame (decisions 0063, 0067 and 0070): a few of the source's at random from Immich, then for each,
 whatever leaves it out, asked in order of cost. The library's rules are Central's own (media/pool_check.py,
 central/wall_plan/fit.py), not copies.
 

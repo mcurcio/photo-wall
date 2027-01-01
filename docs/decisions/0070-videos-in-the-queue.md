@@ -1,7 +1,7 @@
 <!-- page-kind: knowledge -->
-# 0069 — Videos in a Node's queue
+# 0070 — Videos in a Node's queue
 
-**Date:** 2027-01-01 · **Page kind:** knowledge · **Status:** built; not run on a real Pi. **Layer:** module. **Extends:** [0067](0067-a-node-plays-its-own-queue.md)'s queue, which held photos alone, and [0068](0068-media-work-anywhere.md)'s media work with a second question.
+**Date:** 2027-01-01 · **Page kind:** knowledge · **Status:** built; not run on a real Pi. **Layer:** module. **Extends:** [0067](0067-a-node-plays-its-own-queue.md)'s queue, which held photos alone, and [0069](0069-media-work-anywhere.md)'s media work with a second question.
 
 ## What it is for
 

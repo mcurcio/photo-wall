@@ -1,4 +1,4 @@
-"""Clips at a media service (decision 0069): made once however many ask, kept on disk, and handed over at the door."""
+"""Clips at a media service (decision 0070): made once however many ask, kept on disk, and handed over at the door."""
 from __future__ import annotations
 
 import asyncio
@@ -306,7 +306,7 @@ def test_a_phones_video_becomes_what_the_players_play(tmp_path):
                                            (MediaError("unsupported_color", "incompatible"), "unreadable")])
 def test_what_stands_in_the_way_is_told_in_the_works_own_words(tmp_path, error, reason):
     async def check():
-        clips = ClipRoom(prepared(lambda: Library(error=error), Preparer()), "house", tmp_path, keeps=1)
+        clips = ClipRoom(prepared(lambda: Library(error=error), None), "house", tmp_path, keeps=1)
         with pytest.raises(NotDone) as refused:
             await clips.clip(wanted())
         assert refused.value.reason == reason
