@@ -20,7 +20,7 @@ def unread():
 
 def sampler(*metrics, facts=None, throttling=(), memory=(), clock="synchronised") -> SimpleNamespace:
     return SimpleNamespace(sample=lambda: (UPTIME, *metrics), throttling=lambda: throttling, memory_rows=lambda: memory,
-                           facts=lambda: dict(facts or {}), wall_clock=lambda: clock)
+                           work_rows=lambda: (), facts=lambda: dict(facts or {}), wall_clock=lambda: clock)
 
 
 def host_runner(line, *, monotonic=lambda: 100.0, stages=NOWHERE, units=unread, node=NODE, **read) -> HostRunner:

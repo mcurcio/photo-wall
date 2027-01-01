@@ -6,7 +6,7 @@ flags on the host line. No database."""
 import pytest
 from node.host.fake_host import host_runner
 
-from appliance.host.host_linux import LinuxHostSampler
+from appliance.host.host_linux import GPU_STATS, LinuxHostSampler
 from appliance.kernel.capacity import (
     EMERGENCY_HEADROOM,
     GIB,
@@ -118,7 +118,7 @@ def test_each_name_is_emitted_once_and_the_largest_sample_fits_the_contract(tmp_
     names = [row[0] for row in host]
     assert len(names) == len(set(names)) == 16
     # The largest sample: every host row and every memory row (memcg, CMA, eight peaks, six OOM
-    # counts) (33), with the longest names and values, plus the appended drop count, all kept by
+    # counts) and every row of work (nine of the processor, six of the GPU) (48), with the longest names and values, plus the appended drop count, all kept by
     # `valid_metrics`.
     (proc / "meminfo").write_text("MemTotal: 1000 kB\nMemAvailable: 500 kB\nCmaTotal: 524288 kB\n"
                                   "CmaFree: 1024 kB\n")
@@ -130,10 +130,15 @@ def test_each_name_is_emitted_once_and_the_largest_sample_fits_the_contract(tmp_
         directory.mkdir(parents=True)
         (directory / "memory.peak").write_text("123456789\n")
         (directory / "memory.events").write_text("low 0\nhigh 0\nmax 4\noom 2\noom_kill 2\n")
-    rows = host + sampler.memory_rows()
-    assert len(rows) == 33
+        (directory / "cpu.stat").write_text("usage_usec 1\n")
+    (cgroup / "cpu.stat").write_text("usage_usec 1\n")
+    (sys_root / GPU_STATS).parent.mkdir(parents=True)
+    (sys_root / GPU_STATS).write_text("queue timestamp jobs runtime\n" + "".join(
+        f"{queue} 9 9 9\n" for queue in ("v3d_bin", "v3d_render", "v3d_tfu", "v3d_csd", "v3d_cache_clean", "v3d_cpu")))
+    rows = host + sampler.memory_rows() + sampler.work_rows()
+    assert len(rows) == 48
     metrics = valid_metrics((name, 1.0e15 + 0.123456789, unit, *source) for name, _, unit, *source in rows)
-    assert len(metrics) == 34 and metrics[-1] == HostMetricV2("metrics_dropped", 0, "count", "host_core")
+    assert len(metrics) == 49 and metrics[-1] == HostMetricV2("metrics_dropped", 0, "count", "host_core")
     raw = encode_host_metrics_state(HostMetricsState(metrics, fault_code="sampler_partial_" + "x" * 48))
     assert len(raw) <= MAX_OBSERVATION_BYTES and len(metrics) <= 64
 

@@ -1346,6 +1346,14 @@ systemctl list-units --type=mount | grep photo                         # the tra
 - `memory_peak:content` is the most memory the program behind a Pi's own show has used since the Pi started ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). Its limit is 128 MiB (134,217,728). `oom_kill:content` above 0 means it reached that limit and was stopped; it starts again with the photos it had. Report both with the release.
 - `memory_peak:logs` and `oom_kill:logs` are the same for the log reader; its limit is 48 MiB.
 
+**Where a Node's work goes.** `cpu_seconds:<part>` is the processor time a part has used since the Node started, and `gpu_seconds:<queue>` the GPU's. They only rise, so read them in Prometheus as a rate, which is the share of one core (a Pi 5 has four) or of the GPU:
+
+```promql
+rate(photo_wall_node_reading{reading=~"(cpu|gpu)_seconds:.*"}[15m])
+```
+
+`app` is the Player, `display` Weston (inside `base`), `content` the program behind a Pi's own show, `bus` the Node's bus, `hostcore` what measures this, and `all` the whole machine: what `all` has beyond the parts is the system's own. Compare an hour of clips with an hour of Night off.
+
 **Staging faults.** These appear as a prepare-step fault on the Node's page, in its Node section.
 
 | Fault | Meaning | What to do |
@@ -1841,7 +1849,7 @@ Central answers Prometheus when `PHOTO_WALL_METRICS_PORT` is set on its web proc
 | `photo_wall_problem_watch_ok` | 0: nobody is told of problems |
 | `photo_wall_problems_open{layer}`, `photo_wall_messages_waiting` | problems not over; messages still to be sent |
 | `photo_wall_node_online{node,serial}`, `photo_wall_node_info{node,serial,version}`, `photo_wall_player_running{node,serial}` | each Node, its release, its Player |
-| `photo_wall_node_reading{node,serial,reading,source,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, ...), while it is online |
+| `photo_wall_node_reading{node,serial,reading,source,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, `cpu_seconds:app`, ...), while it is online |
 | `photo_wall_frame_status{frame,word}` | 1 for each Frame's word now |
 
 Alert from outside on what Photo Wall cannot tell you itself: no answer to the scrape, `photo_wall_look_ok == 0`, `photo_wall_scheduler_running == 0` and `photo_wall_problem_watch_ok == 0`.

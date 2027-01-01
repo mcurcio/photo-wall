@@ -65,7 +65,8 @@ class HostRunner:
     def tick(self) -> None:
         """This tick's metrics and the Node's state onto the host line, and the facts once per
         HOST_METRICS_EVERY."""
-        metrics = self.sampler.sample() + self.sampler.throttling() + self.sampler.memory_rows()
+        metrics = (self.sampler.sample() + self.sampler.throttling() + self.sampler.memory_rows()
+                   + self.sampler.work_rows())
         boot = self.start.report()
         self._state(metrics, boot)
         self.line.metrics(HostMetricsState(valid_metrics(metrics)))

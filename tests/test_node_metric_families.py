@@ -24,7 +24,7 @@ def _dropped(metrics):
 
 
 def test_the_declared_families_fit_one_observation():
-    assert sum(family.max_rows for family in METRIC_FAMILIES) == 34 <= MAX_HOST_METRICS
+    assert sum(family.max_rows for family in METRIC_FAMILIES) == 51 <= MAX_HOST_METRICS
     keys = {family.key: family.max_rows for family in METRIC_FAMILIES}
     # memory_peak: every slice, and display (Weston's own service); oom_kill: every slice but HostCore's own.
     assert (keys["memory_peak:"], keys["oom_kill:"], keys["metrics_dropped"]) == (8, 6, 1)
@@ -58,11 +58,13 @@ def test_every_slice_of_the_memory_table_is_measured_and_its_rows_fit():
     assert {name for name, _ in host_linux._SLICES} == slices | {"display"}
     assert set(host_linux._OOM_SLICES) == slices - {"hostcore"}
     rows = (*((f"memory_peak:{name}", 1, "bytes", "cgroup") for name, _ in host_linux._SLICES),
-            *((f"oom_kill:{name}", 0, "count", "cgroup") for name in host_linux._OOM_SLICES))
+            *((f"oom_kill:{name}", 0, "count", "cgroup") for name in host_linux._OOM_SLICES),
+            *((f"cpu_seconds:{name}", 1.5, "seconds", "cgroup") for name in ("all", *dict(host_linux._SLICES))))
     kept, dropped = _dropped(valid_metrics(rows))
     assert kept == tuple(HostMetricV2(*row) for row in rows) and dropped == 0
     budget = {family.key: family.max_rows for family in METRIC_FAMILIES}
     assert (budget["memory_peak:"], budget["oom_kill:"]) == (len(host_linux._SLICES), len(host_linux._OOM_SLICES))
+    assert budget["cpu_seconds:"] == len(host_linux._SLICES) + 1
 
 
 def test_a_repeat_name_and_source_keeps_the_first_row():
