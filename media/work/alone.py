@@ -10,13 +10,11 @@ from typing import Final
 
 from media.work.model import NotDone
 
-SECONDS: Final = 120.0
-"""The longest one piece of work may take; a photo takes a second or a few."""
 _PROGRAMS: Final = multiprocessing.get_context("spawn")
 
 
-async def alone[**P, T](work: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """What `work` answers; NotDone as it raised it, or `lost` when it ended otherwise. `work` and what it takes and
+async def alone[**P, T](seconds: float, work: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """What `work` answers, within `seconds`; NotDone as it raised it, or `lost` when it ended otherwise. `work` and what it takes and
     gives cross between programs, so they are plain values and functions of a module."""
     if kwargs:
         raise TypeError("work takes its arguments in order")
@@ -28,7 +26,7 @@ async def alone[**P, T](work: Callable[P, T], *args: P.args, **kwargs: P.kwargs)
         theirs.close()
         loop.add_reader(ours.fileno(), answered.set)                 # an answer, or the program's end
         try:
-            async with asyncio.timeout(SECONDS):
+            async with asyncio.timeout(seconds):
                 await answered.wait()
             answer = await asyncio.to_thread(ours.recv)
         except (TimeoutError, EOFError, OSError):
@@ -53,4 +51,4 @@ def _do(answer: Connection, work: Callable[..., object], args: tuple[object, ...
         answer.send(reason)
 
 
-__all__ = ["SECONDS", "alone"]
+__all__ = ["alone"]

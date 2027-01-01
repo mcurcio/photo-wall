@@ -37,7 +37,8 @@ from contracts.time import Clock, SystemClock
 from media.library_client import FetchedRendition
 from media.limits import STILL_FORMATS, PreparationLimits
 from media.models import MediaError
-from media.srgb import HDR_TRANSFERS, icc_kind, srgb_pixels
+from media.srgb import icc_kind, srgb_pixels
+from media.still_header import refuse_other_colours
 from media.video_check import Mismatch, VideoFacts, mismatches
 
 _TRANSFORMS = {
@@ -67,7 +68,6 @@ pillow_heif.register_heif_opener()
 # Decoded by Pillow, then handed to ffmpeg as one lossless PNG (ffmpeg reads JPEG, PNG and WEBP).
 _DECODED_ONLY: Final = frozenset({"HEIF", "AVIF"})
 # H.273 colour primaries an untagged still may carry and still be sRGB: BT.709 and unspecified.
-_SRGB_PRIMARIES: Final = frozenset({1, 2})
 
 
 def _filters(orientation: int, width: int, height: int) -> str:
@@ -274,42 +274,6 @@ def _png_profile(path: Path) -> None:
                 return
 
 
-def _bmff_colour(path: Path) -> tuple[set[int], set[int]]:
-    """The colour primaries and transfer characteristics every `nclx` colour box of a HEIF or
-    AVIF file's `meta` box names (ISO/IEC 23008-12; H.273 code points). Reads only the box
-    headers and the `meta` box itself."""
-    primaries: set[int] = set()
-    transfers: set[int] = set()
-    with path.open("rb") as stream:
-        for _ in range(10000):
-            header = stream.read(8)
-            if len(header) < 8:
-                return primaries, transfers
-            size, kind = struct.unpack(">I4s", header)
-            start = 8
-            if size == 1:
-                size, start = struct.unpack(">Q", stream.read(8))[0], 16
-            elif size == 0:                       # the box runs to the end of the file
-                size = start + 1024**2 + 1 if kind == b"meta" else 2**63
-            if size < start:
-                raise MediaError("preparation_invalid", "incompatible")
-            if kind != b"meta":
-                if size == 2**63:
-                    return primaries, transfers
-                stream.seek(size - start, os.SEEK_CUR)
-                continue
-            if size - start > 1024**2:
-                raise MediaError("preparation_limit", "incompatible")
-            box = stream.read(size - start)
-            at = box.find(b"colrnclx")
-            while at >= 0 and at + 14 <= len(box):
-                primary, transfer = struct.unpack(">HH", box[at + 8:at + 12])
-                primaries.add(primary)
-                transfers.add(transfer)
-                at = box.find(b"colrnclx", at + 8)
-    raise MediaError("preparation_limit", "incompatible")
-
-
 def _bounded_decoders(limits: dict) -> None:
     """Pillow's bounds for one inspector process (runs only there)."""
     from PIL import Image, ImageFile, PngImagePlugin
@@ -343,9 +307,7 @@ def _inspect_still(path: Path, limits: dict) -> dict:
             _png_profile(path)
         icc = image.info.get("icc_profile")
         if image.format in _DECODED_ONLY:
-            primaries, transfers = _bmff_colour(path)
-            if transfers & HDR_TRANSFERS or (not icc and primaries - _SRGB_PRIMARIES):
-                raise MediaError("unsupported_color", "incompatible")
+            refuse_other_colours(path, icc)
         exif = image.getexif()
         orientation = exif.get(274, 1)
         if type(orientation) is not int or orientation not in _TRANSFORMS:

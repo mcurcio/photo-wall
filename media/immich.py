@@ -70,6 +70,7 @@ from media.library_client import (
 )
 from media.limits import STILL_FORMATS, PreparationLimits
 from media.models import MediaError
+from media.still_header import SIDEWAYS, turn_of
 
 # Library thumbnails (PR 37 §7): bounded bytes and pixels, three decoders, one re-encoding.
 THUMBNAIL_BYTES = 1024**2
@@ -1065,12 +1066,12 @@ def _measure(path: Path, limits: LibraryLimits) -> tuple[int, int]:
     try:
         with Image.open(path, formats=[each for each in STILL_FORMATS if each in Image.OPEN]) as image:
             width, height = image.size
-            orientation = image.getexif().get(0x0112, 1)
+            orientation = turn_of(image)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise MediaError("unsupported_media", "incompatible") from None
     if max(width, height) > limits.max_dimension or width * height > limits.max_pixels:
         raise MediaError("item_over_limits", "incompatible")
-    return (height, width) if orientation in (5, 6, 7, 8) else (width, height)
+    return (height, width) if orientation in SIDEWAYS else (width, height)
 
 
 class _Fetched(NamedTuple):

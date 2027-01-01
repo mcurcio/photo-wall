@@ -7,6 +7,7 @@ central/installation_models.py usr/lib/photo-wall/node-content/central
 central/displays/__init__.py usr/lib/photo-wall/node-content/central/displays
 central/displays/model.py usr/lib/photo-wall/node-content/central/displays
 central/photo_library/__init__.py usr/lib/photo-wall/node-content/central/photo_library
+central/photo_library/media_service.py usr/lib/photo-wall/node-content/central/photo_library
 central/photo_library/model.py usr/lib/photo-wall/node-content/central/photo_library
 central/photo_library/own_show.py usr/lib/photo-wall/node-content/central/photo_library
 central/photo_library/policy.py usr/lib/photo-wall/node-content/central/photo_library
@@ -23,6 +24,7 @@ media/limits.py usr/lib/photo-wall/node-content/media
 media/models.py usr/lib/photo-wall/node-content/media
 media/pool_check.py usr/lib/photo-wall/node-content/media
 media/srgb.py usr/lib/photo-wall/node-content/media
+media/still_header.py usr/lib/photo-wall/node-content/media
 media/work/__init__.py usr/lib/photo-wall/node-content/media/work
 media/work/alone.py usr/lib/photo-wall/node-content/media/work
 media/work/bench.py usr/lib/photo-wall/node-content/media/work

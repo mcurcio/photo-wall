@@ -3,5 +3,5 @@ Description=Photo Wall media work's own resources
 [Slice]
 CPUWeight=10
 IOWeight=10
-MemoryMax=256M
+MemoryMax=288M
 TasksMax=32

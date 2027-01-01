@@ -17,7 +17,7 @@ Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHO
 Slice=photowallmedia.slice
 CPUWeight=10
 IOWeight=10
-MemoryMax=256M
+MemoryMax=288M
 MemorySwapMax=0
 TasksMax=32
 # A photo too large for it takes the program that was making it, never the one that answers for it.

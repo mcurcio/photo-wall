@@ -29,6 +29,7 @@ from central.infra.own_show_store import PgOwnShows
 from central.infra.own_show_wakes import OWN_SHOWS_CHANNEL
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.own_shows.model import OwnShowChoice
+from central.photo_library.media_service import MediaService
 from central.photo_library.own_show import decode_own_setup, setup_digest
 from central.source_names import SourceInUse
 from central.wall_plan.fit_settings import FitSettings
@@ -61,7 +62,7 @@ class House:
         self.shows = PgOwnShows(registry.db, times=ProcessTransactionClock(registry.clock))
         self.sender = OwnShowSender(registry.db, self, CommitWakes((OWN_SHOWS_CHANNEL,), "photo-wall-own-shows"))
         self.sent: list[bytes] = []
-        self.away = self.refuses = False
+        self.away = self.refuses = self.older = False
         self._seq = 0
 
     async def call(self, device_id, component, method, payload, *, timeout):
@@ -69,7 +70,7 @@ class House:
         if self.away:
             return None
         self.sent.append(payload)
-        if self.refuses:
+        if self.refuses or (self.older and b'"media":' in payload):
             return b""
         return encode_content_status(ContentStatus(setup=setup_digest(payload), state="looking"))
 
@@ -133,6 +134,24 @@ def test_a_node_that_refuses_it_is_not_sent_the_key_again_until_it_says_somethin
     assert (house.look(), house.look(), house.look()) == (1, 0, 0)
     house.says(ContentStatus())
     assert house.look() == 1
+
+
+def test_a_node_of_an_older_release_is_sent_its_setup_without_the_media_service(house):
+    """As after going back a release. Mutation probe: never leave the word out."""
+    service = MediaService(url="http://media.test:8095", key=SecretStr("synthetic-media-service-key"))
+    house.sender = OwnShowSender(house.registry.db, house, CommitWakes((OWN_SHOWS_CHANNEL,), "photo-wall-own-shows"), service)
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
+    house.says(ContentStatus())
+    house.older = True
+    assert [house.look() for _ in range(3)] == [1, 1, 0]
+    assert [decode_own_setup(each).media for each in house.sent] == [service, None]
+    house.holds()
+    assert house.look() == 0
+    house.older = False                      # updated, so started again
+    house.says(ContentStatus())
+    assert house.look() == 1 and decode_own_setup(house.sent[-1]).media == service
+    house.holds()
+    assert house.look() == 0
 
 
 def test_each_part_of_a_setup_wakes_the_sender_when_it_changes(house):

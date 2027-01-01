@@ -19,6 +19,7 @@ PICTURE_PATH: Final = "/v1/picture"
 SIZE_HEADER: Final = "Photo-Wall-Size"
 ASK_BYTES: Final = 16 * 1024
 ASK_SECONDS: Final = 10.0
+ANSWER_SECONDS: Final = 30.0              # whoever has not read it by then is not waited for
 MAX_HEAD: Final = 8192
 STATUSES: Final[dict[Reason, str]] = {
     "gone": "410 Gone", "unreadable": "422 Unprocessable Content", "library-away": "502 Bad Gateway",
@@ -45,10 +46,12 @@ class Door:
     async def _answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._open += 1
         try:
-            writer.write(await self._reply(reader))
-            await writer.drain()
-            writer.close()
-            await writer.wait_closed()
+            answer = await self._reply(reader)
+            async with asyncio.timeout(ANSWER_SECONDS):
+                writer.write(answer)
+                await writer.drain()
+                writer.close()
+                await writer.wait_closed()
         except (OSError, TimeoutError, _HungUp):
             writer.transport.abort()
         finally:

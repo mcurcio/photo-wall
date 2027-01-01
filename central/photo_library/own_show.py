@@ -11,6 +11,7 @@ from typing import Final, Self
 
 from pydantic import Field, SecretStr, field_serializer, model_validator
 
+from central.photo_library.media_service import MediaService
 from central.photo_library.model import ConnectionRef, ConnectionSecret, LibraryRef, SourceQuery
 from central.wall_plan.fit import FitTarget
 from central.wall_plan.fit_settings import FitSettings
@@ -45,16 +46,6 @@ class OwnLibrary(Model):
     def secret(self) -> ConnectionSecret:
         return ConnectionSecret(connection_ref=self.connection_ref, base_url=self.base_url, api_key=self.api_key,
                                 bound_user=self.bound_user)
-
-
-class MediaService(Model):
-    """A media service (decision 0068) the Node may hand its media work to; what it says no to, the Node does itself."""
-    url: str = Field(pattern=r"^https?://[!-~]+$", max_length=2048)
-    key: SecretStr = Field(repr=False, min_length=16, max_length=256)
-
-    @field_serializer("key", when_used="json")
-    def _key(self, value: SecretStr) -> str:
-        return value.get_secret_value()
 
 
 class Scene(Model):

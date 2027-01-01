@@ -16,7 +16,6 @@ from support.home_immich import PORTRAIT, HomeImmich, face, frame, photos, query
 
 from appliance.content.content import Content
 from appliance.content.files import ContentFiles
-from appliance.content.making.picture import own_picture
 from appliance.content.queue.model import TOPS_UP_BELOW
 from appliance.content.server import serve
 from central.photo_library.own_show import Scene, ShowNow, encode_own_setup, setup_digest
@@ -40,7 +39,6 @@ from contracts.node_queue import (
 from contracts.own_show import ContentStatus
 from contracts.photo_crop import CENTRED
 from contracts.time import ManualClock
-from media.models import MediaError
 
 MATT = Asker(kind="person", name="matt")
 
@@ -814,17 +812,6 @@ def test_what_was_asked_outlives_a_restart(tmp_path):
 
 
 # The file the Player shows --------------------------------------------------------------------------------
-
-
-def test_a_large_preview_is_decoded_small_and_one_that_cannot_be_is_refused(tmp_path):
-    """Its memory is small. Mutation probe: leave the `draft` out."""
-    copy = tmp_path / "copy"
-    Image.new("RGB", (3840, 2160)).save(copy, "JPEG")
-    variant, _ = own_picture("asset", copy)
-    assert (variant.width, variant.height) == (1920, 1080)
-    Image.new("RGB", (3840, 2160)).save(copy, "WEBP")
-    with pytest.raises(MediaError):
-        own_picture("asset", copy)
 
 
 def test_a_photo_is_measured_where_no_heic_decoder_is_registered(tmp_path):

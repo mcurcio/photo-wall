@@ -46,9 +46,9 @@ flowchart LR
 
 ## The rules
 
-1. **The service first, then this Pi, then the preview.** Whatever the reason a picture was not made, the next one is asked. A Frame never waits for a service: one that is not there costs two seconds a photo, eight photos ahead of their turn.
+1. **The service first, then this Pi, then the preview.** Whatever the reason a picture was not made, the next one is asked. The service has 20 seconds for a photo. One that does not answer is then left alone for a minute, so it holds up one photo a minute, eight ahead of their turn. When something else is wished for, such as a Show now, the photo in the making is given up.
 2. **The connection is the work.** One question, one answer on one connection. Whoever hangs up stops the work, and whoever was cut off asks again: the same question has the same answer. So there are no job numbers and nothing to clean up. Work that takes minutes will also say how far it is, on the same connection.
-3. **Each piece in a program of its own.** Its memory goes back whole, and a file that crashes a decoder takes nothing else along. It may take two minutes.
+3. **Each piece in a program of its own.** Its memory goes back whole, and a file that crashes a decoder takes nothing else along. A picture may take two minutes. Opening a photo's header, to know its size, is done in the program that answers; a crash there loses that one answer, and systemd starts it again.
 4. **The Pi's own program runs only when asked.** systemd starts it at the first question and it ends a minute after the last. It does one piece at a time, at the lowest share of the processor and the disk, and is the first to go if memory runs out.
 5. **Where the picture is cropped is not its business.** It gives the whole photo; the Player crops, so moving a crop makes no new file.
 
@@ -71,14 +71,14 @@ flowchart LR
 
 ## Turning a service on
 
-The setup Central sends a Node names it (`media`: address and key), from Central's environment ([runbook](../runbook.md#a-media-service)). A Node of a release before this one does not know the word and would refuse the whole setup, so **update the Nodes first**. Without a service the setup is byte for byte what it was.
+The setup Central sends a Node names it (`media`: address and key), from Central's environment ([runbook](../runbook.md#a-media-service)). A Node of a release before this one does not know the word and refuses the whole setup. Central then sends it again without the word, and with it once the Node has started again, so updating a Node or going back needs no order. A service of another release than its Nodes' may not know their question: it says so, and the Node makes the picture itself. Without a service the setup is byte for byte what it was.
 
 ## Costs and limits
 
-- **Memory on a Pi.** One 12-megapixel photo at 4K took up to 173 MiB in tests on a cloud machine, for half a second to a second; on a Pi it is not measured. The program's limit is 256 MiB. Content's goes from 128 to 224 MiB, because a 4K picture is 2 to 4 MB where a preview was half of one. A 4 GB Pi's fixed limits are then 3,928 MiB of its 4,045, so the smallest board that starts is now one that reports 3,936 MiB (it was 3,584). `memory_peak:media`, `memory_peak:content` and the two `oom_kill` readings say how it goes.
-- **What a Pi does not take:** an original over 24 MB, and a photo over 16 megapixels that is not a JPEG (a JPEG is decoded at half size or less). For those it shows the preview, unless a service makes them.
-- **HDR photos in HEIC** (PQ or HLG) are not tone-mapped: the preview is shown.
+- **Memory on a Pi.** One 12-megapixel photo at 4K took 234 MiB on a cloud machine, all its programs together, for about a second; on a Pi it is not measured. The limit is 288 MiB. A picture is at most 2.5 MB (made less fine where it would be larger), and a Node with two Frames that each show a Show now holds fifty, so Content's limit goes from 128 to 224 MiB. A 4 GB Pi's fixed limits are then 3,960 MiB of its 4,045, so the smallest board that starts is now one that reports 3,968 MiB (it was 3,584). `memory_peak:media`, `memory_peak:content` and the two `oom_kill` readings say how it goes.
+- **What a Pi does not take:** an original over 24 MB, and a photo over 12.6 megapixels that is not a JPEG. A larger JPEG is decoded at half its size or less, so a 16-megapixel one is a little softer than a 4K Frame could show. For those it shows the preview, unless a service makes them.
+- **HEIC photos in HDR** (PQ or HLG), or in other colours than sRGB with no profile, are made by nobody: the preview is shown.
 - **A picture that came from the preview stays** until the photo is next made ready; it is not made again when the service comes back.
 - **The key and the pictures cross the home network unencrypted** when the service's address is `http`. Give it an `https` address where that matters.
 - **Every picture is made again each time it is queued,** and two Frames that show one photo make it twice. A service could keep them; it does not yet.
-- **Not built yet:** converting a video, then finding what stands out and finding faces on the Pi. Each is one more question here and one more function beside `picture.py`.
+- **Not built yet:** converting a video, then finding what stands out and finding faces on the Pi. What stands out and faces are each one more question and one more function beside `picture.py`. A conversion is more: it takes minutes and its file is large, so it needs its own time limit, its file handed over as a file, and room of its own, or photos would wait behind it. That is settled with the videos.

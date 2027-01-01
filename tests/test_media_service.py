@@ -31,7 +31,8 @@ def test_central_offers_the_service_it_is_told_of():
     {"PHOTO_WALL_MEDIA_SERVICE_KEY": ""}, {"PHOTO_WALL_MEDIA_SERVICE_KEY": "short"},
     {"PHOTO_WALL_MEDIA_SERVICE_KEY": "with a space in the key"}, {"PHOTO_WALL_MEDIA_SERVICE_KEY_FILE": "/both"},
     {"PHOTO_WALL_MEDIA_SERVICE_KEY": "", "PHOTO_WALL_MEDIA_SERVICE_KEY_FILE": "/missing"},
-    {"PHOTO_WALL_MEDIA_SERVICE_URL": "media.test"}])
+    {"PHOTO_WALL_MEDIA_SERVICE_URL": "media.test"},
+    {"PHOTO_WALL_MEDIA_SERVICE_URL": "http://media:port"}, {"PHOTO_WALL_MEDIA_SERVICE_URL": "http://[fe80::1"}])
 def test_a_service_set_wrong_is_not_offered_and_the_log_names_no_key(changes, caplog):
     given = {**OFFER, **changes}
     assert media_service_from(given, no_file) is None

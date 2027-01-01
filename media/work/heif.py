@@ -11,16 +11,11 @@ from PIL import Image, ImageFile
 LIBRARY: Final = "libheif.so.1"
 _RGB: Final = 1                         # heif_colorspace_RGB
 _INTERLEAVED_RGB: Final = 10            # heif_chroma_interleaved_RGB, and heif_channel_interleaved
-_HDR_TRANSFERS: Final = frozenset({16, 18})         # PQ and HLG, which nothing here tone-maps
 _BRANDS: Final = (b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1")
 
 
 class _Error(ctypes.Structure):
     _fields_ = [("code", c_int), ("subcode", c_int), ("message", c_char_p)]
-
-
-class _Nclx(ctypes.Structure):
-    _fields_ = [("version", c_uint8), ("primaries", c_int), ("transfer", c_int)]       # and more, unread
 
 
 def _bound(path: str) -> ctypes.CDLL:
@@ -36,10 +31,10 @@ def _bound(path: str) -> ctypes.CDLL:
         ("heif_image_handle_get_height", c_int, [c_void_p]),
         ("heif_image_handle_get_raw_color_profile_size", c_size_t, [c_void_p]),
         ("heif_image_handle_get_raw_color_profile", _Error, [c_void_p, c_void_p]),
-        ("heif_image_handle_get_nclx_color_profile", _Error, [c_void_p, POINTER(POINTER(_Nclx))]),
-        ("heif_nclx_color_profile_free", None, [POINTER(_Nclx)]),
         ("heif_decode_image", _Error, [c_void_p, POINTER(c_void_p), c_int, c_int, c_void_p]),
         ("heif_image_get_plane_readonly", c_void_p, [c_void_p, c_int, POINTER(c_int)]),
+        ("heif_image_get_primary_width", c_int, [c_void_p]),
+        ("heif_image_get_primary_height", c_int, [c_void_p]),
         ("heif_image_release", None, [c_void_p]),
     ):
         function = getattr(lib, name)
@@ -67,8 +62,6 @@ def register(library: str = LIBRARY) -> None:
             self._file = self.fp.read()
             with _Primary(lib, self._file) as primary:
                 self._size, self._mode = primary.size, "RGB"
-                if primary.transfer in _HDR_TRANSFERS:
-                    raise OSError("heif_hdr")
                 if primary.icc:
                     self.info["icc_profile"] = primary.icc
 
@@ -119,15 +112,6 @@ class _Primary:
         _done(self._lib.heif_image_handle_get_raw_color_profile(self._handle, profile))
         return profile.raw
 
-    @property
-    def transfer(self) -> int | None:
-        found = POINTER(_Nclx)()
-        if self._lib.heif_image_handle_get_nclx_color_profile(self._handle, byref(found)).code != 0 or not found:
-            return None
-        transfer = int(found.contents.transfer)
-        self._lib.heif_nclx_color_profile_free(found)
-        return transfer
-
     def pixels(self) -> Image.Image:
         decoded, stride = c_void_p(), c_int()
         _done(self._lib.heif_decode_image(self._handle, byref(decoded), _RGB, _INTERLEAVED_RGB, None))
@@ -135,8 +119,10 @@ class _Primary:
             plane = self._lib.heif_image_get_plane_readonly(decoded, _INTERLEAVED_RGB, byref(stride))
             if not plane:
                 raise OSError("heif_unreadable")
+            if self.size != (self._lib.heif_image_get_primary_width(decoded), self._lib.heif_image_get_primary_height(decoded)):
+                raise OSError("heif_unreadable")
             rows = (c_uint8 * (stride.value * self.size[1])).from_address(plane)
-            return Image.frombuffer("RGB", self.size, rows, "raw", "RGB", stride.value, 1).copy()
+            return Image.frombytes("RGB", self.size, rows, "raw", "RGB", stride.value, 1)
         finally:
             self._lib.heif_image_release(decoded)
 

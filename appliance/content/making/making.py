@@ -7,24 +7,36 @@ import asyncio
 import hashlib
 import logging
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final, Protocol
 
-from appliance.content.making.picture import own_picture
+from central.photo_library.media_service import MediaService
 from central.photo_library.model import LibraryAsset
-from central.photo_library.own_show import MediaService
 from central.photo_library.rendition import FrameNeed
 from contracts.models import Variant
 from contracts.node_queue import Why
 from media.library_client import FetchedRendition, FetchStep
 from media.models import MediaError
-from media.work.model import MediaWork, NotDone, PictureWanted
+from media.work.model import (
+    PICTURE_RECIPE,
+    MediaWork,
+    NotDone,
+    Picture,
+    PictureWanted,
+    reason_of,
+)
+from media.work.picture import picture_of
 
 log = logging.getLogger(__name__)
 
-_AWAY: Final = frozenset({"upstream_unavailable", "upstream_timeout", "upstream_permission"})
-_RECIPE: Final = "photo-wall media work: picture, sRGB JPEG 92, 1, {}x{}"
+SERVICE_SECONDS: Final = 20.0
+"""How long a service has for one photo."""
+REST_SECONDS: Final = 60.0
+"""How long a service that gave no answer is left alone: every photo waits for it in turn."""
+PREVIEW_PIXELS: Final = 2_500_000
+"""The most pixels this program decodes: its memory is small, and Immich's default preview is 1.4 million."""
 
 
 class Copies(Protocol):
@@ -53,22 +65,38 @@ class Maker(Protocol):
 class Workshops:
     """`Maker`. `here`: this Pi's own media work; `of`: the one a service does."""
 
-    def __init__(self, here: MediaWork, of: Callable[[MediaService], MediaWork]) -> None:
-        self._here, self._of = here, of
+    def __init__(self, here: MediaWork, of: Callable[[MediaService], MediaWork],
+                 *, time: Callable[[], float] = time.monotonic) -> None:
+        self._here, self._of, self._time = here, of, time
+        self._resting: tuple[MediaService, float] | None = None
 
     async def __call__(self, copies: Copies, asset: LibraryAsset, need: FrameNeed, service: MediaService | None
                        ) -> tuple[Variant, bytes]:
         wanted = PictureWanted(photo=asset, need=need)
-        for name, work in ((("the media service", self._of(service)),) if service is not None else ()) + (("this Pi", self._here),):
+        if service is not None and not self._rests(service):
             try:
-                made = await work.picture(wanted)
-            except NotDone as reason:
-                log.info("content: %s did not make a picture: %s", name, reason.reason)
-                continue
-            return Variant(asset_id=asset.asset_id, recipe_id=hashlib.sha256(_RECIPE.format(made.width, made.height).encode()).hexdigest(),
-                           sha256=hashlib.sha256(made.jpeg).hexdigest(),
-                           size=len(made.jpeg), media_type="image/jpeg", width=made.width, height=made.height), made.jpeg
+                async with asyncio.timeout(SERVICE_SECONDS):
+                    return _variant(asset, await self._of(service).picture(wanted))
+            except (NotDone, TimeoutError) as no:
+                reason = no.reason if isinstance(no, NotDone) else "lost"
+                log.info("content: the media service did not make a picture: %s", reason)
+                if reason == "lost":
+                    self._resting = service, self._time() + REST_SECONDS
+        try:
+            return _variant(asset, await self._here.picture(wanted))
+        except NotDone as no:
+            log.info("content: this Pi did not make a picture: %s", no.reason)
         return await from_the_preview(copies, asset, need, service)
+
+    def _rests(self, service: MediaService) -> bool:
+        return self._resting is not None and self._resting[0] == service and self._time() < self._resting[1]
+
+
+def _variant(asset: LibraryAsset, made: Picture) -> tuple[Variant, bytes]:
+    recipe = f"{PICTURE_RECIPE}, {made.width}x{made.height}"
+    return Variant(asset_id=asset.asset_id, recipe_id=hashlib.sha256(recipe.encode()).hexdigest(),
+                   sha256=hashlib.sha256(made.jpeg).hexdigest(), size=len(made.jpeg), media_type="image/jpeg",
+                   width=made.width, height=made.height), made.jpeg
 
 
 async def from_the_preview(copies: Copies, asset: LibraryAsset, need: FrameNeed, service: MediaService | None
@@ -78,11 +106,13 @@ async def from_the_preview(copies: Copies, asset: LibraryAsset, need: FrameNeed,
         with tempfile.TemporaryDirectory(prefix="own-") as folder:
             copy = Path(folder) / "copy"
             await copies.fetch_rendition(asset, plan=("preview",), needs=(), destination=copy)
-            return await asyncio.to_thread(own_picture, asset.asset_id, copy)
+            return _variant(asset, await asyncio.to_thread(picture_of, copy, need, PREVIEW_PIXELS))
     except MediaError as error:
-        if error.code in _AWAY:
+        if (reason := reason_of(error)) == "library-away":
             raise
-        raise CannotMake("gone" if error.code == "asset_changed" else "unreadable") from None
+        raise CannotMake("gone" if reason == "gone" else "unreadable") from None
+    except NotDone:
+        raise CannotMake("unreadable") from None
 
 
 __all__ = ["CannotMake", "Copies", "Maker", "Workshops", "from_the_preview"]

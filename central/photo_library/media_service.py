@@ -9,16 +9,40 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from typing import Final
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, field_serializer, field_validator
 
-from central.photo_library.own_show import MediaService
+from contracts.models import Model
 
 URL_VARIABLE: Final = "PHOTO_WALL_MEDIA_SERVICE_URL"
 KEY_VARIABLE: Final = "PHOTO_WALL_MEDIA_SERVICE_KEY"
 KEY_FILE_VARIABLE: Final = "PHOTO_WALL_MEDIA_SERVICE_KEY_FILE"
 
 log = logging.getLogger(__name__)
+
+
+class MediaService(Model):
+    """A media service (decision 0068) the Node may hand its media work to; what it says no to, the Node does itself."""
+    url: str = Field(pattern=r"^https?://[!-~]+$", max_length=2048)
+    key: SecretStr = Field(repr=False, min_length=16, max_length=256)
+
+    @field_validator("url")
+    @classmethod
+    def _can_be_asked(cls, value: str) -> str:
+        try:
+            address = urlsplit(value)
+            can = bool(address.hostname) and address.port != 0         # a port that is no number is a ValueError
+        except ValueError:
+            can = False
+        if not can:
+            raise ValueError("media_service_address")
+        return value
+
+    @field_serializer("key", when_used="json")
+    def _key(self, value: SecretStr) -> str:
+        return value.get_secret_value()
+
 
 
 def read_key(environ: Mapping[str, str], read_file: Callable[[str], str]) -> str:
@@ -50,4 +74,4 @@ def media_service_from(environ: Mapping[str, str], read_file: Callable[[str], st
     return None
 
 
-__all__ = ["KEY_FILE_VARIABLE", "KEY_VARIABLE", "URL_VARIABLE", "media_service_from", "read_key"]
+__all__ = ["MediaService", "KEY_FILE_VARIABLE", "KEY_VARIABLE", "URL_VARIABLE", "media_service_from", "read_key"]

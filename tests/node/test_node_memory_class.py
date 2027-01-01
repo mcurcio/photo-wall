@@ -54,7 +54,7 @@ def test_classes_are_the_4gb_and_8gb_classes_in_ascending_order_with_the_image_s
     # The store holds the image lines and its residue (E2c; no manager image since S4c-2b-ii):
     # 320 + 320 + 32 MiB.
     assert STORE_BYTES == 672 * MIB
-    assert CLASSES == (DeviceClass("pi5-4gb", 3936 * MIB, STORE_BYTES),
+    assert CLASSES == (DeviceClass("pi5-4gb", 3968 * MIB, STORE_BYTES),
                        DeviceClass("pi5-8gb", 7168 * MIB, STORE_BYTES))
     for name in ("MIN_MEMORY", "RESERVE", "MAX_STORE", "storage_budget", "OVERHEAD",
                  "PREPARATION_SLICE_BYTES", "PREPARATION_PROCESS_BYTES"):
@@ -68,19 +68,19 @@ def test_an_invalid_device_class_cannot_be_constructed(args):
         DeviceClass(*args)
 
 
-@pytest.mark.parametrize("total,name", [(3936 * MIB, "pi5-4gb"), (4045 * MIB, "pi5-4gb"),
+@pytest.mark.parametrize("total,name", [(3968 * MIB, "pi5-4gb"), (4045 * MIB, "pi5-4gb"),
                                         (7168 * MIB - 1, "pi5-4gb"), (7168 * MIB, "pi5-8gb"),
                                         (8 * GIB, "pi5-8gb"), (16 * GIB, "pi5-8gb")])
 def test_device_class_is_the_largest_class_the_total_admits(total, name):
     assert device_class(total).name == name
 
 
-@pytest.mark.parametrize("total", [0, 2 * GIB, 3936 * MIB - 1])
+@pytest.mark.parametrize("total", [0, 2 * GIB, 3968 * MIB - 1])
 def test_a_board_below_the_smallest_class_is_refused_with_its_numbers(total):
     with pytest.raises(StorageShort, match="^node_memory_class$") as refused:
         device_class(total)
     assert (refused.value.required, refused.value.room, refused.value.fault) == (
-        3936 * MIB, total, "node_memory_class")
+        3968 * MIB, total, "node_memory_class")
     assert isinstance(refused.value, ValueError)
 
 
@@ -200,7 +200,7 @@ def test_storage_refuses_a_board_below_the_smallest_class_before_mounting(tmp_pa
         (tmp_path / "controllers").write_text(controllers)
         with pytest.raises(StorageShort, match="^node_memory_class$") as refused:
             storage_mount.mount_storage(controllers=tmp_path / "controllers", meminfo=_meminfo(tmp_path, 2097152))
-        assert (refused.value.required, refused.value.room) == (3936 * MIB, 2 * GIB)
+        assert (refused.value.required, refused.value.room) == (3968 * MIB, 2 * GIB)
 
 
 @pytest.mark.parametrize("blocks,admitted", [(0, False), (640, True), (639, True), (641, False)])
