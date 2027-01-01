@@ -355,6 +355,78 @@ print(json.dumps({"size": list(result.size), "rows": [pixel[0] + 256 * pixel[1] 
 """
 
 
+# Run in the app root as above, on the root's GStreamer: a decoder's sample as v4l2slh265dec makes it on
+# a Pi 5, whose driver rounds a buffer up to whole 128-pixel columns and 16 rows, each column's chroma
+# under its luma (SAND128, its stride the column's height). Its caps state the picture, its GstVideoMeta the
+# buffer. No decoder runs: the sample is built by hand around an empty file's memory.
+PADDED_FRAMES = r"""
+import ctypes, json, os, sys
+os.environ["GST_REGISTRY"] = "/tmp/gst-registry.bin"
+sys.path[:0] = ["/usr/lib/photo-wall/player", "/usr/lib/photo-wall/common"]
+from player.decode import _GstNative
+
+core, video, allocators = (ctypes.CDLL(f"libgst{name}-1.0.so.0") for name in ("reamer", "video", "allocators"))
+pointer, uint, size_t = ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t
+for library, name, restype, argtypes in (
+        (core, "gst_init", None, [pointer, pointer]),
+        (core, "gst_caps_from_string", pointer, [ctypes.c_char_p]),
+        (core, "gst_buffer_new", pointer, []),
+        (core, "gst_buffer_append_memory", None, [pointer, pointer]),
+        (core, "gst_sample_new", pointer, [pointer, pointer, pointer, pointer]),
+        (video, "gst_video_format_from_string", ctypes.c_int, [ctypes.c_char_p]),
+        (video, "gst_buffer_add_video_meta_full", pointer, [pointer, uint, ctypes.c_int, uint, uint, uint,
+                                                           ctypes.POINTER(size_t), ctypes.POINTER(ctypes.c_int)]),
+        (allocators, "gst_dmabuf_allocator_new", pointer, []),
+        (allocators, "gst_dmabuf_allocator_alloc", pointer, [pointer, ctypes.c_int, size_t])):
+    function = getattr(library, name)
+    function.restype, function.argtypes = restype, argtypes
+core.gst_init(None, None)
+native = _GstNative.load()
+
+def frame(picture, buffer_size):
+    (width, height), (wide, high) = picture, buffer_size
+    size = wide * high * 3 // 2
+    fd = os.memfd_create("frame")
+    os.ftruncate(fd, size)
+    buffer = core.gst_buffer_new()
+    core.gst_buffer_append_memory(
+        buffer, allocators.gst_dmabuf_allocator_alloc(allocators.gst_dmabuf_allocator_new(), fd, size))
+    video.gst_buffer_add_video_meta_full(
+        buffer, 0, video.gst_video_format_from_string(b"NV12"), wide, high, 2,
+        (size_t * 4)(0, 128 * high), (ctypes.c_int * 4)(high * 3 // 2, high * 3 // 2))
+    caps = core.gst_caps_from_string(
+        f"video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string)NV12:0x0700000000000004,"
+        f"width={width},height={height},framerate=30/1".encode())
+    found = native.frame_of(core.gst_sample_new(buffer, caps, None, None), 1)
+    return None if found is None else [list(found.size), list(found.offsets), list(found.strides)]
+
+print(json.dumps({
+    "castle": frame((1704, 1216), (1792, 1216)), "short": frame((1920, 1080), (1920, 1088)),
+    "whole": frame((1280, 720), (1280, 720)), "beyond": frame((1920, 1080), (1792, 1088))}))
+"""
+
+
+def test_a_video_frame_is_the_picture_never_the_decoders_padding(mounted) -> None:
+    """A frame's size is the picture's, while its planes stay where the whole buffer has them
+    (player/decode.py, The decoder's padding). Mutation probe: take the size from the buffer's
+    GstVideoMeta -> [1792, 1216], and 88 columns nobody wrote are drawn, green."""
+    role, mount = mounted
+    if role != "app":
+        return                          # the Player is the app root's alone
+    result = subprocess.run(
+        as_root(["unshare", "--fork", "--pid", "--mount", "--kill-child", "sh", "-ec",
+                 'mount -t tmpfs tmpfs "$1/tmp"\n'
+                 'exec chroot "$1" /usr/bin/python3 -I -B -c "$2"',
+                 "sh", str(mount / "rootfs"), PADDED_FRAMES]),
+        capture_output=True, text=True, timeout=240)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.strip().splitlines()[-1]) == {
+        "castle": [[1704, 1216], [0, 128 * 1216], [1824, 1824]],
+        "short": [[1920, 1080], [0, 128 * 1088], [1632, 1632]],
+        "whole": [[1280, 720], [0, 128 * 720], [1080, 1080]],
+        "beyond": None}                 # a picture larger than its buffer is refused
+
+
 def test_a_still_decode_hands_over_only_its_window_at_its_finish_size(mounted) -> None:
     """Mutation probe AC4 (no videocrop in the still pipeline): the rows are the whole picture's,
     the PNG's and the JPEG's. Mutation probe (a copy of another size linked): it is not "failed"."""

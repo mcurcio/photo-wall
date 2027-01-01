@@ -17,6 +17,13 @@ Rules this module owns (one home each):
   each frame's buffer goes back to the decoder exactly at `done`.
 - **The decoder's format** (`_drm_format`): the caps' `drm-format` names NV12 and its modifier;
   any other format is refused.
+- **The decoder's padding** (`frame_of`): the Pi 5's driver rounds a buffer's width up to whole
+  128-pixel columns and its height to 16, and GstVideoMeta states that buffer: 1792 x 1216 for a
+  1704 x 1216 video, 1920 x 1088 for 1920 x 1080. The caps state the picture, which starts at the
+  buffer's top left. So a frame's `size` is the caps', its planes' offsets and strides the meta's.
+  The rest of the buffer is never written, which shows as green (2027-01-01: a green stripe on the
+  right of every 1704 x 1216 video, and as much of its left side cut off). Not covered: a stream
+  cropped on its left or top, whose picture starts further in; Central's conversions make none.
 - **The still pipeline** (`StillDecode`): a still's decode holds only its crop window at its
   finish size (`StillRegion`, worked out by player/planes.py `still_region`): filesrc ! decodebin
   ! videocrop (the window's box) ! videoconvertscale (Lanczos, no borders) ! RGBA at the finish
@@ -487,6 +494,8 @@ class _GstNative:
                 (core, "gst_sample_get_caps", pointer, [pointer]),
                 (core, "gst_caps_get_structure", pointer, [pointer, uint]),
                 (core, "gst_structure_get_string", ctypes.c_char_p, [pointer, ctypes.c_char_p]),
+                (core, "gst_structure_get_int", ctypes.c_int,
+                 [pointer, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int)]),
                 (core, "gst_buffer_get_meta", pointer, [pointer, ctypes.c_size_t]),
                 (core, "gst_buffer_n_memory", uint, [pointer]),
                 (core, "gst_buffer_peek_memory", pointer, [pointer, uint]),
@@ -516,8 +525,8 @@ class _GstNative:
         return self.probe_type(probe)
 
     def frame_of(self, sample: int, serial: int) -> DmabufFrame | None:
-        """`sample`'s frame: one dmabuf memory, NV12 planes from its GstVideoMeta; None when it is
-        not one the import takes."""
+        """`sample`'s frame: one dmabuf memory, its picture's size from its caps, its NV12 planes from
+        its GstVideoMeta (module rule, The decoder's padding); None when it is not one the import takes."""
         ctypes = self.ctypes
         caps = self.gst_sample_get_caps(sample)
         buffer = self.gst_sample_get_buffer(sample)
@@ -531,11 +540,15 @@ class _GstNative:
             return None
         planes = ctypes.cast(meta, ctypes.POINTER(self.VideoMeta)).contents
         fd = self.gst_dmabuf_memory_get_fd(memory)
-        if planes.n_planes != 2 or fd < 0:
+        width, height = ctypes.c_int(), ctypes.c_int()
+        if (planes.n_planes != 2 or fd < 0
+                or not self.gst_structure_get_int(structure, b"width", ctypes.byref(width))
+                or not self.gst_structure_get_int(structure, b"height", ctypes.byref(height))
+                or not 0 < width.value <= planes.width or not 0 < height.value <= planes.height):
             return None
         pts = ctypes.cast(buffer, ctypes.POINTER(self.Buffer)).contents.pts
         return DmabufFrame(
-            fd=fd, size=(planes.width, planes.height), fourcc=found[0], modifier=found[1],
+            fd=fd, size=(width.value, height.value), fourcc=found[0], modifier=found[1],
             offsets=(planes.offset[0], planes.offset[1]), strides=(planes.stride[0], planes.stride[1]),
             serial=serial, position=0.0 if pts == _CLOCK_TIME_NONE else pts / 1e9)
 

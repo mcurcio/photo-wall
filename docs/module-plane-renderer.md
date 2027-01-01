@@ -219,7 +219,7 @@ the reference, not equal to it ([0047](decisions/0047-a-simpler-look.md#how-clos
 - **Video has the photo look** (owner, Q1, 2026-10-17): each decoded frame goes through the same
   fit pass. A video's frames come from the Pi 5's HEVC hardware decoder as SAND128 NV12 dmabufs
   (`player/decode.py`: `qtdemux ! h265parse ! v4l2slh265dec`, a ctypes pad probe adding
-  `GstVideoMeta`), imported as external textures (`player/gpu.py` `import_frame`). Only HEVC: the
+  `GstVideoMeta`; the picture's size from the caps, as the decoder's buffer can be wider), imported as external textures (`player/gpu.py` `import_frame`). Only HEVC: the
   media worker prepares one 1080p30 HEVC copy per video ([preparation](module-media-preparation.md)).
   A playing video has `VIDEO_TARGETS` (3) targets at its finish size: one shown, one in flight,
   one drawn, all made and imported by the `finish` that draws its first frame during its prepare
