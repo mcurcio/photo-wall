@@ -192,7 +192,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   };
   const picture = usePictureSession({ frameId, open: tab === "picture" && frame !== undefined });
   const displaySetup = useDisplaySetup(frameId, tab === "picture" && frame !== undefined);
-  // The Frame's setup by eye (decision 0048): the Overview's list, or the one step under way, alone.
+  // The Frame's setup by eye (decisions 0048, 0066): the Overview's tools, or the one step under way, alone.
   const setup = useFrameSetup(frameId, tab === "overview" && isBound(frame));
   useDarkPage(setup.following);
   // The shown tab's live session, if it has one: the one a tab change would leave.
@@ -268,14 +268,14 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
           <FrameNotReached at={unreached.at} name={frame.name ?? UNKNOWN_FRAME} />
         )}
         {tab === "overview" && setup.following && setup.view?.sitting != null && (
-          <SittingStep sitting={setup.view.sitting} display={setup.view.display_name} lights={setup.view.lights} busy={setup.busy}
+          <SittingStep sitting={setup.view.sitting} lights={setup.view.lights} busy={setup.busy}
             problem={setup.problem} onAnswer={setup.answer} onStop={setup.stop} />
         )}
         {tab === "overview" && !setup.following && (
           <>
             <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? UNKNOWN_FRAME} why={why} />
             {isBound(frame) && (
-              <FrameSetup view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}
+              <FrameSetup name={frame.name ?? UNKNOWN_FRAME} view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}
                 now={(snapshot as { readAt?: number } | null)?.readAt ?? null}
                 onOpen={setup.open} onCarryOn={setup.carryOn} onHold={setup.hold} />
             )}
@@ -311,7 +311,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         )}
         {tab === "picture" && (
           <>
-            <FramePicture frameId={frameId} session={picture} setup={displaySetup.setup}
+            <FramePicture frameId={frameId} frameName={frame.name ?? UNKNOWN_FRAME} session={picture} setup={displaySetup.setup}
               onSetupChanged={() => { void displaySetup.refresh(); }}
               otherFrames={frames.filter((other) => other.id !== frameId).map((other) => other.id)} />
             {/* The display's input on both tabs (decision 0022 R10): Power's own row. */}

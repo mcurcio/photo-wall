@@ -12,10 +12,9 @@ export interface Answer {
   choice: string;
   direction?: number | null;
   lights?: RoomLightId[];
+  lines?: Record<string, "done" | "not-on-tv" | "greyed-out">;
   square?: number | null;
 }
-
-export type Ask = "plainest" | "black" | "own-light" | "glance" | "square" | "comes-back" | "reaches" | "hang" | "pad" | "colour" | "steady" | "all-off" | "where" | "compare" | "next" | "paper" | "print" | "symptom" | "white" | "lower";
 
 export interface AtFull {
   kind: "at-full";
@@ -37,6 +36,11 @@ export type BootId = string;
 export interface BulbColour {
   kind: "its-bulb";
   typed_kelvin: TypedKelvin;
+}
+
+export interface ButtonView {
+  choice: string;
+  label: string;
 }
 
 export interface Calibration {
@@ -116,6 +120,15 @@ export interface ChannelView {
   last_outcome: string | null;
   last_tried_at: number | null;
   name: string;
+}
+
+export interface ChecklistLineView {
+  control: string;
+  name: string;
+  path: string | null;
+  said: ("done" | "not-on-tv" | "greyed-out") | null;
+  value: string;
+  why: string;
 }
 
 export interface CloseLight {
@@ -223,6 +236,12 @@ export interface DoubtView {
 
 export interface DrawnView {
   players: PlayerDrawnView[];
+}
+
+export interface EndedView {
+  how: string;
+  next: ToolId | null;
+  words: string;
 }
 
 export type EntityId = string;
@@ -408,8 +427,6 @@ export interface KelvinColour {
   kelvin: StatedKelvin;
   kind: "kelvin";
 }
-
-export type Kind = "light" | "rest" | "room" | "together" | "daylight" | "anchor" | "reaches" | "plainest" | "black" | "own-light" | "white" | "greys" | "steady" | "print" | "state" | "typed";
 
 export interface LibraryCause {
   kind: "library";
@@ -649,8 +666,6 @@ export interface PaperProfileView {
 export interface PaperProfilesView {
   paper_profiles: PaperProfileView[];
 }
-
-export type Part = "display" | "room" | "greys" | "lights" | "print" | "white" | "daylight" | "deeper" | "check" | "changed";
 
 export interface PauseRequest {
   frame_ids: string[];
@@ -1064,7 +1079,7 @@ export interface SetupLightView {
 }
 
 export interface SetupOpen {
-  part: Part;
+  tool: ToolId;
 }
 
 export interface SetupStatusView {
@@ -1081,24 +1096,40 @@ export interface SetupStatusView {
 export type SetupStep = "needs-a-pi" | "display-changed" | "check-position";
 
 export interface SetupStepView {
-  at?: number | null;
-  done?: number | null;
-  of?: number | null;
-  part: Part;
-  state: "to-do" | "done" | "again" | "guess" | "stopped";
+  buttons: ButtonView[];
+  checklist: ChecklistLineView[];
+  control: "choices" | "pad" | "squares" | "lights" | "lamp" | "place" | "checklist";
+  hint: string | null;
+  right: Sketch | null;
+  say: string[];
+  step: StepId;
+  title: string;
+  wrong: Sketch[];
+}
+
+export interface SetupToolView {
+  about: string;
+  at: number | null;
+  done: number | null;
+  group: "tv" | "photo-wall" | "check";
+  lacks: ("dark" | "day") | null;
+  name: string;
+  of: number | null;
+  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
+  tool: ToolId;
 }
 
 export interface SetupView {
   display_name: string | null;
-  ended?: string | null;
+  ended?: EndedView | null;
+  first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;
   lights: SetupLightView[];
-  next: Part | null;
-  next_light: string | null;
+  next: ToolId | null;
   room_off: boolean;
   sitting: SittingView | null;
-  steps: SetupStepView[];
+  tools: SetupToolView[];
   unproved: boolean;
 }
 
@@ -1131,27 +1162,36 @@ export interface SignInView {
 export type SignalRange = "auto" | "full" | "limited";
 
 export interface SittingView {
-  ask: Ask;
-  card: number;
-  cards: number[];
+  can_restart: boolean;
+  can_skip: boolean;
   closeness: Closeness | null;
   codes: number[];
-  hint: string | null;
-  kind: Kind | null;
   late: boolean;
-  left: string[];
-  level: number | null;
   light: RoomLightId | null;
-  light_name: string | null;
   low: boolean;
   narrowed: number;
-  part: Part;
+  place: [number, number] | null;
   row: number;
   sequence: number;
   shown: boolean;
   sitting_id: string;
+  step: SetupStepView;
+  tool: ToolId;
   unseen: boolean;
   waiting: WaitingLight[];
+}
+
+export interface Sketch {
+  boxes: SketchBox[];
+  caption: string;
+  screen: [number, number];
+  view: [number, number, number, number];
+}
+
+export interface SketchBox {
+  at: [number, number, number, number];
+  fill?: string | null;
+  kind: "lit" | "card" | "mark";
 }
 
 export interface SkipAccepted {
@@ -1199,6 +1239,8 @@ export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
+export type StepId = "better-after" | "tv-settings" | "tv-changed" | "tv-photo" | "black" | "black-still" | "band" | "band-fix" | "band-again" | "holds" | "holds-fix" | "holds-again" | "reaches" | "hang" | "hang-three" | "brightness" | "brightness-phone" | "colour" | "greys" | "grey-square" | "grey-back" | "room" | "lamps-off" | "rest" | "lamp-where" | "lamp" | "lamp-low" | "lamp-compare" | "lamp-next" | "lamp-last" | "together" | "room-again" | "daylight" | "daylight-compare" | "daylight-where" | "shadows" | "difference" | "difference-before" | "seat-glass" | "seat-even" | "seat-angle" | "whites" | "changed" | "changed-lamp";
+
 export interface StepView {
   numbers: Record<string, number>;
   outcome: string | null;
@@ -1213,6 +1255,8 @@ export interface Tint {
   green: number;
   red: number;
 }
+
+export type ToolId = "tv-settings" | "black" | "grey-band" | "holds" | "brightness" | "greys" | "room" | "lamps" | "daylight" | "shadows" | "difference" | "seat" | "whites" | "changed";
 
 export interface TrialBegin {
   calibration?: Calibration | null;
@@ -1895,6 +1939,22 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
+  Sketch: {
+    screen: {
+      maxItems: 2,
+      minItems: 2,
+    },
+    view: {
+      maxItems: 4,
+      minItems: 4,
+    },
+  },
+  SketchBox: {
+    at: {
+      maxItems: 4,
+      minItems: 4,
+    },
+  },
   SkipAccepted: {
     frame_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -2181,9 +2241,6 @@ export const REFUSALS = {
     "too_light",
     "no_sun",
     "no_daylight",
-    "room_first",
-    "display_dims",
-    "nothing_matched",
     "lights_refused",
   ],
   ShowNowRefusal: [

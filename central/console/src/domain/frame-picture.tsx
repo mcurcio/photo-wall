@@ -41,6 +41,8 @@ type CopyOutcome = PictureCopyResult["outcome"];
 
 export interface FramePictureProps {
   frameId: string;
+  /** The Frame's name. */
+  frameName: string;
   /** The tab's live session (the Frame page holds it, so its LeaveGuard covers it). */
   session: PictureSession;
   /** The other Frames on the wall, for Copy. */
@@ -408,8 +410,8 @@ export function PhotoWallSettings({ view, session, ready }: { view: View; sessio
 
 /** How this display is set up, above every setting: by eye from the Frame's Overview (decision 0048), or
  * measured while a meter sends pictures (decision 0041 §2). */
-function SetupEntry({ frameId, onMeasure, ready, setup, now }: {
-  frameId: string; onMeasure: () => void; ready: boolean; setup: DisplaySetupView | null; now: number;
+function SetupEntry({ frameId, frameName, onMeasure, ready, setup, now }: {
+  frameId: string; frameName: string; onMeasure: () => void; ready: boolean; setup: DisplaySetupView | null; now: number;
 }) {
   const metered = setup !== null && meterPresent(setup, now);
   return (
@@ -418,8 +420,8 @@ function SetupEntry({ frameId, onMeasure, ready, setup, now }: {
         {setup !== null && setup.status.how !== "not-set-up" && (
           <FactRow label="Measured setup" tone="derived">{statusLine(setup.status)}</FactRow>
         )}
-        <Note>Set up this Frame, on its Overview, finds these values with a sheet of white paper. What you change here wins until you match again there.</Note>
-        <OwnerLinks links={[{ text: "Set up this Frame", href: formatRoute({ section: "wall", id: frameId, tab: "overview" }) }]} />
+        <Note>{`Set up ${frameName}, on its Overview, finds these values with a sheet of white paper. What you change here wins until you match again there.`}</Note>
+        <OwnerLinks links={[{ text: `Set up ${frameName}`, href: formatRoute({ section: "wall", id: frameId, tab: "overview" }) }]} />
         {metered && (
           <>
             <Note>Or measure it with the meter, about fifteen minutes: the display, then the room&apos;s lights, then Photo Wall&apos;s correction.</Note>
@@ -521,7 +523,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
  * display and move with it. Every change is sent as it is made; Done keeps it once the Node shows it,
  * Revert puts back what was there. Copy to other Frames copies the kept values.
  */
-export function FramePicture({ frameId, session, otherFrames, setup, onSetupChanged }: FramePictureProps) {
+export function FramePicture({ frameId, frameName, session, otherFrames, setup, onSetupChanged }: FramePictureProps) {
   const { view, phase } = session;
   const reason = unavailableWords(session);
   const ready = view !== null && phase !== "idle";
@@ -561,7 +563,7 @@ export function FramePicture({ frameId, session, otherFrames, setup, onSetupChan
       onChanged={onSetupChanged} onLeave={() => setMeasuring(false)} />
   ) : (
     <Stack>
-      <SetupEntry frameId={frameId} ready={ready} setup={setup} now={now} onMeasure={() => setMeasuring(true)} />
+      <SetupEntry frameId={frameId} frameName={frameName} ready={ready} setup={setup} now={now} onMeasure={() => setMeasuring(true)} />
       <Note>These settings belong to the display that feeds this Frame and move with it.</Note>
       <TestPatternSettings view={view} session={session} ready={ready} />
       <SignalSettings view={view} session={session} ready={ready} />

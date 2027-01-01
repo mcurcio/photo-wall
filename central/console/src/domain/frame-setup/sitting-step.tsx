@@ -1,23 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Answer, Ask, SetupLightView, SittingView } from "../../generated/contract";
+import type { Answer, ButtonView, ChecklistLineView, SetupLightView, SittingView } from "../../generated/contract";
 import { FactGroup, FactRow, Note } from "../../patterns/fact-row";
 import { MatchPad } from "../../patterns/match-pad";
 import { PlacePicker } from "../../patterns/place-picker";
 import { ProblemCard } from "../../patterns/problem-card";
+import { ScreenSketch } from "../../patterns/screen-sketch";
 import { SquarePicker } from "../../patterns/square-picker";
 import { Button } from "../../ui/button";
 import { CheckList } from "../../ui/check-list";
 import { Section } from "../../ui/section";
+import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import { playTone, readyTone } from "./shown-tone";
-import { askWords, type Choice, CLOSENESS_WORDS, refusalWords, waitingWords } from "./words";
+import { CLOSENESS_WORDS, placeWords, refusalWords, waitingWords } from "./words";
 
 export interface SittingStepProps {
   sitting: SittingView;
-  /** The display's name, for its own names of its controls. */
-  display: string | null;
-  /** The room's lights, for the step that asks which reach this Frame. */
+  /** The room's lights, for the steps that ask which. */
   lights: readonly SetupLightView[];
   busy: boolean;
   problem: string | null;
@@ -28,51 +28,71 @@ export interface SittingStepProps {
 const WAITING = "Waiting for the Frame…";
 const LAMPS = "Waiting for the lamps…";
 const READY = "Shown on the Frame";
-const UNSEEN = "The Frame has not shown this yet. Check that the display is on, or stop and see what the Frame's page says.";
-
-/** The steps a match can be started over from. */
-const AGAIN: ReadonlySet<Ask> = new Set<Ask>(["pad", "square", "colour", "compare"]);
+const NO_LAMPS = "No lights are set for this room yet, so no lamp was matched. Add lights under House, Lights.";
+const UNSEEN = "The Frame has not shown this yet. Check that the TV is on, or stop and see what the Frame's page says.";
+type Said = NonNullable<ChecklistLineView["said"]>;
+const SAID: readonly { value: Said; label: string }[] = [
+  { value: "done", label: "Done" }, { value: "not-on-tv", label: "Not on my TV" }, { value: "greyed-out", label: "Greyed out" },
+];
 
 /** Which of the room's lights reach the Frame: those on now start ticked. */
-function LightTicks({ lights, disabled, choice, onAnswer }: {
-  lights: readonly SetupLightView[]; disabled: boolean; choice: Choice; onAnswer: (answer: Answer) => void;
+function LightTicks({ lights, disabled, button, onAnswer }: {
+  lights: readonly SetupLightView[]; disabled: boolean; button: ButtonView; onAnswer: (answer: Answer) => void;
 }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(
     () => new Set(lights.filter((light) => light.reaches ?? light.on).map((light) => light.light)));
-  if (lights.length === 0) {
-    return (
-      <Stack>
-        <Note>No lights are set for this room yet. The room as it is now still gets its match; add lights under House, Lights.</Note>
-        <Buttons><Button disabled={disabled} onClick={() => onAnswer({ choice: choice.choice, lights: [] })}>{choice.label}</Button></Buttons>
-      </Stack>
-    );
-  }
   return (
     <Stack>
-      <CheckList label="Lights that reach this Frame" checked={ticked} onChange={setTicked}
-        items={lights.map((light) => ({ id: light.light, label: light.on ? `${light.name} (on now)` : light.name }))} />
+      {lights.length === 0
+        ? <Note>No lights are set for this room yet. The room as it is now still gets its match; add lights under House, Lights.</Note>
+        : <CheckList label="Lights that reach this Frame" checked={ticked} onChange={setTicked}
+            items={lights.map((light) => ({ id: light.light, label: light.on ? `${light.name} (on now)` : light.name }))} />}
       <Buttons>
-        <Button variant="primary" disabled={disabled} onClick={() => onAnswer({ choice: choice.choice, lights: [...ticked] })}>
-          {choice.label}
+        <Button variant="primary" disabled={disabled} onClick={() => onAnswer({ choice: button.choice, lights: [...ticked] })}>
+          {button.label}
         </Button>
       </Buttons>
     </Stack>
   );
 }
 
+/** The TV's settings, one under another, each with what it should be and what the person found. */
+function SettingsList({ lines, disabled, button, onAnswer }: {
+  lines: readonly ChecklistLineView[]; disabled: boolean; button: ButtonView; onAnswer: (answer: Answer) => void;
+}) {
+  const [said, setSaid] = useState<Readonly<Record<string, Said>>>(
+    () => Object.fromEntries(lines.flatMap((line) => line.said === null ? [] : [[line.control, line.said]])));
+  return (
+    <Stack>
+      {lines.map((line) => (
+        <FactGroup key={line.control} title={`${line.name}: ${line.value}`}>
+          <Stack>
+            <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
+            <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
+              disabled={disabled} onChange={(value) => { if (value !== "") setSaid((before) => ({ ...before, [line.control]: value })); }} />
+          </Stack>
+        </FactGroup>
+      ))}
+      <Buttons>
+        <Button variant="primary" disabled={disabled} onClick={() => onAnswer({ choice: button.choice, lines: { ...said } })}>{button.label}</Button>
+      </Buttons>
+    </Stack>
+  );
+}
+
 /**
- * One step of a Frame's setup by eye, alone on the page: what to do, and the one control that answers it.
- * Every button waits until the Frame shows the step (and the lamps are as asked), and a tone says when,
- * so the eyes stay on the wall. Which step comes next is Central's; every word is words.ts's.
+ * One step of a Frame's setup by eye, alone on the page: what to do, what the Frame should look like, and the
+ * one control that answers it. Every button waits until the Frame shows the step (and the lamps are as asked),
+ * and a tone says when, so the eyes stay on the wall. The step, its words and its pictures are Central's.
  */
-export function SittingStep({ sitting, display, lights, busy, problem, onAnswer, onStop }: SittingStepProps) {
-  const words = askWords(sitting, display);
+export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }: SittingStepProps) {
   const waiting = waitingWords(sitting);
   const disabled = busy || !sitting.shown;
   const heading = useId();
   const pressed = useRef(false);
-  const { shown, sequence, ask } = sitting;
-  const { title } = words;
+  const { shown, sequence, step } = sitting;
+  const { title } = step;
+  const place = placeWords(sitting);
   // The Frame has shown the last press: say so by ear.
   useEffect(() => {
     if (shown && pressed.current) {
@@ -81,16 +101,20 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
     }
   }, [shown, sequence]);
   // A new step reads from its start; the pad keeps its place under the thumb.
-  useEffect(() => { document.getElementById(heading)?.focus({ preventScroll: true }); }, [ask, title, heading]);
+  useEffect(() => {
+    const start = document.getElementById(heading);
+    start?.focus({ preventScroll: true });
+    start?.scrollIntoView({ block: "start" });
+  }, [step.step, title, heading]);
   const answer = (given: Answer) => {
     readyTone();
     pressed.current = true;
     onAnswer(given);
   };
   const press = (choice: string) => answer({ choice });
-  const buttons = (choices: readonly Choice[]) => (
+  const buttons = (
     <Buttons>
-      {choices.map((each) => (
+      {step.buttons.map((each) => (
         <Button key={each.choice} variant={each.choice === "undo" ? "ghost" : "outline"} disabled={disabled} onClick={() => press(each.choice)}>
           {each.label}
         </Button>
@@ -99,26 +123,39 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
   );
   const byHand = sitting.waiting.some((light) => light.by_hand);
   const stuck = !byHand && sitting.late && sitting.waiting.length > 0;
-  const controls = words.kind === "pad" ? (
-    <MatchPad label={words.title} choices={words.choices} disabled={disabled} narrowed={sitting.narrowed} onPress={press} />
-  ) : words.kind === "squares" ? (
-    <>
-      <SquarePicker label="Squares on the Frame" squares={sitting.codes} disabled={disabled}
-        onPick={(square) => answer({ choice: "square", square })} />
-      {buttons(words.choices)}
-    </>
-  ) : words.kind === "lights" ? (
-    <LightTicks lights={lights} disabled={disabled} choice={words.choices[0]} onAnswer={answer} />
-  ) : words.kind === "place" ? (
-    <>
-      <PlacePicker label="Where it is" middle="Frame" disabled={disabled} onPick={(direction) => answer({ choice: "place", direction })} />
-      {buttons(words.choices)}
-    </>
-  ) : buttons(words.choices);
+  const key = `${step.step}-${sequence}`;
+  const controls = {
+    choices: () => buttons,
+    pad: () => <MatchPad label={title} choices={step.buttons} disabled={disabled} narrowed={sitting.narrowed} onPress={press} />,
+    squares: () => (
+      <>
+        <SquarePicker label="Squares on the Frame" squares={sitting.codes} disabled={disabled}
+          onPick={(square) => answer({ choice: "square", square })} />
+        {buttons}
+      </>
+    ),
+    lights: () => <LightTicks key={key} lights={lights} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
+    lamp: () => lights.length === 0 ? <Note>{NO_LAMPS}</Note> : (
+      <Buttons>
+        {lights.map((light) => (
+          <Button key={light.light} disabled={disabled} onClick={() => answer({ choice: "lamp", lights: [light.light] })}>{light.name}</Button>
+        ))}
+      </Buttons>
+    ),
+    place: () => (
+      <>
+        <PlacePicker label="Where it is" middle="Frame" disabled={disabled} onPick={(direction) => answer({ choice: "place", direction })} />
+        {buttons}
+      </>
+    ),
+    checklist: () => <SettingsList key={key} lines={step.checklist} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
+  }[step.control]();
+  const ready = sitting.unseen ? UNSEEN : sitting.waiting.length > 0 ? LAMPS : !shown ? WAITING : step.right === null ? null : READY;
   return (
-    <Section title={words.title} heading="name" anchor={heading} action={<Button variant="ghost" onClick={onStop}>Stop for now</Button>}>
+    <Section title={title} heading="name" anchor={heading} action={<Button variant="ghost" onClick={onStop}>Stop for now</Button>}>
       <Stack>
-        {sitting.closeness !== null && sitting.ask !== "pad" && <Note live>{CLOSENESS_WORDS[sitting.closeness]}</Note>}
+        {place !== null && <Note>{place}</Note>}
+        {sitting.closeness !== null && step.control !== "pad" && <Note live>{CLOSENESS_WORDS[sitting.closeness]}</Note>}
         {/* Lamps a person has to switch come first: the step means nothing before. */}
         {byHand ? (
           <>
@@ -127,24 +164,28 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
           </>
         ) : (
           <>
-            <Stack>{words.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}</Stack>
+            <Stack>
+              {step.hint !== null && <FactRow tone="set">{step.hint}</FactRow>}
+              {step.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}
+            </Stack>
+            {step.right !== null && <ScreenSketch label="What the Frame should look like" pictures={[step.right, ...step.wrong]} />}
             {stuck && (
               <FactGroup title={waiting ?? ""}>
                 <Buttons>
                   <Button disabled={busy} onClick={() => press("switched")}>I switched it</Button>
-                  {sitting.kind === "light" && sitting.waiting.some((light) => light.light !== sitting.light) && (
+                  {sitting.light !== null && sitting.waiting.some((light) => light.light !== sitting.light) && (
                     <Button disabled={busy} onClick={() => press("one-switch")}>They share one switch</Button>
-                  )}
-                  {sitting.part === "lights" && sitting.kind !== "room" && (
-                    <Button disabled={busy} onClick={() => press("skip")}>Skip this light</Button>
                   )}
                 </Buttons>
               </FactGroup>
             )}
             {controls}
-            {!stuck && <Note live>{sitting.unseen ? UNSEEN : shown ? READY : sitting.waiting.length > 0 ? LAMPS : WAITING}</Note>}
-            {AGAIN.has(ask) && (
-              <ActionRow><Button variant="ghost" disabled={disabled} onClick={() => press("again")}>Start this match again</Button></ActionRow>
+            {!stuck && ready !== null && <Note live>{ready}</Note>}
+            {(sitting.can_restart || sitting.can_skip) && (
+              <ActionRow>
+                {sitting.can_restart && <Button variant="ghost" disabled={disabled} onClick={() => press("again")}>Start this match again</Button>}
+                {sitting.can_skip && <Button variant="ghost" disabled={busy} onClick={() => press("skip")}>Skip this one</Button>}
+              </ActionRow>
             )}
           </>
         )}

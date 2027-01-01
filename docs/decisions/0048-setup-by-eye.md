@@ -3,6 +3,8 @@
 
 **Date:** 2026-12-31 · **Page kind:** decision · **Status:** built. **Layer:** system and module (what is stored, what a Pi is sent, who works out what). **Builds on:** [0041](0041-display-setup.md) (the correction, lamp asks, Found), [0047](0047-a-simpler-look.md) (the look), [0028](0028-room-light.md), [0024](0024-display-tuning.md) (test patterns). **Amends:** 0041 §1 (the Player's starting curve), §4 (how lamps are handed back), §7 (the by-eye pass, replaced); 0024 (which pictures a test pattern can be).
 
+**Amended 2027-01-01** by [0066](0066-setup-as-a-toolbox.md): the parts are tools that open at any time, the TV's first; no answer ends the setup; a TV that changes its own light no longer stops matches from counting. Where the two differ, 0066 stands.
+
 **Decision owner:** the owner. The method (what a person does, in what order, against what) is settled on [Setting up a Frame by eye](https://claude.ai/artifact/5QpjZbneiyeiMrJc81dFrE). This page is the layer under it, all of it design choices.
 
 ## The owner's words

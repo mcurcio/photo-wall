@@ -36,30 +36,31 @@ from central.displays.picture_history import set_up_record
 from central.displays.ports import DisplayRefused
 from central.frame_lighting.model import FrameLightingRefused
 from central.frame_lighting.ports import FrameLightingCheck
+from central.frame_setup.facts import facts, fixed_light, modelled_light
 from central.frame_setup.flow import (
     Outcome,
     SetupRefused,
     Sitting,
     answered,
     drawing_of,
-    facts,
-    fixed_light,
-    modelled_light,
     opened,
     refreshed,
 )
 from central.frame_setup.model import House, HouseLight, Kind, Screen
+from central.frame_setup.setup_file import SetupFile
+from central.frame_setup.tools import Ask, ToolId
 from central.frame_setup.views import (
     HoldChange,
     SetupAnswer,
     SetupOpen,
     SetupRefusal,
     SetupView,
+    ended_view,
     no_display_view,
     setup_view,
     sitting_view,
 )
-from central.frame_setup.work_out import MODELLED, Worked, work_out
+from central.frame_setup.work_out import MODELLED, Worked, software_trimmed, work_out
 from central.infra.display_setup_store import DISPLAY_SETUP_CHANNEL, forget_measured_correction_in
 from central.infra.display_store import (
     SCREEN_COLUMNS,
@@ -73,6 +74,7 @@ from central.infra.display_store import (
 from central.infra.frame_lighting_store import PgHouseLock
 from central.infra.frame_setup_rows import (
     NEEDS_LAMPS,
+    MadeWith,
     append_matches_in,
     begun_frames_in,
     dimming_elsewhere_in,
@@ -106,7 +108,7 @@ from central.room_light.policy import entry_of
 from central.transaction_locks import acquire_runtime_locks
 from contracts.central_api import LAMP_ASKS_MAX
 from contracts.display_correction import IDENTITY_CORRECTION
-from contracts.frame_lighting import CANVAS_INK, GLOSS_INK, MATTE_INK, FrameLighting, Paper
+from contracts.frame_lighting import FrameLighting
 from contracts.house_time import HouseTime, SunAt
 from contracts.light_physics import colour_light
 from contracts.models import Calibration
@@ -122,7 +124,6 @@ LAMPS_LATE_SECONDS: Final = 30.0        # a lamp that is not as asked by now is 
 PICTURE_LATE_SECONDS: Final = 15.0      # a picture the Pi has not shown by now is named
 LAMP_DOMAINS: Final = ("light", "switch")
 _CLOCK: Final = DatabaseTransactionClock()
-_INKS: Final = {"matte": MATTE_INK, "canvas": CANVAS_INK, "glossy": GLOSS_INK}
 
 _FRAME: Final = (
     f"SELECT f.id, f.name, f.device_id, f.output_id, f.calibration, f.lighting, f.turn, d.id AS d_id, "  # noqa: S608
@@ -148,16 +149,19 @@ class _Row:
 class PgFrameSetup:
     """The repository (module rules). `lamps_source`, `daylight_source`: the room-light sources Home
     Assistant's lights and the modelled daylight are named under. `daylight`: records the modelled
-    daylight now, called after a commit that changed it."""
+    daylight now, called after a commit that changed it. `file`: the setup file in use; `version`: Central's,
+    kept with each match."""
 
     def __init__(self, db: Database, registry: Registry, *, lighting: FrameLightingCheck, lamps_source: str,
-                 daylight_source: str, daylight: Callable[[], object]) -> None:
+                 daylight_source: str, daylight: Callable[[], object], file: SetupFile, version: str) -> None:
         self._db = db
         self._registry = registry
         self._lighting = lighting
         self._lamps_source = lamps_source
         self._daylight_source = daylight_source
         self._daylight = daylight
+        self._file = file
+        self._version = version
 
     # ---- what the console asks ----
 
@@ -165,16 +169,16 @@ class PgFrameSetup:
         """The Frame's setup now. DisplayRefused: unknown_frame 404."""
         with self._db.read_snapshot() as conn:
             frame = self._frame_in(conn, frame_id)
-            return self._read_in(conn, frame, None)
+            return self._read_in(conn, frame)
 
-    def _read_in(self, conn: Any, frame: Mapping[str, Any], ended: str | None) -> SetupView:
+    def _read_in(self, conn: Any, frame: Mapping[str, Any], *, stopped: bool = False) -> SetupView:
         now = _CLOCK.now_in(conn)
         if not _has_screen(frame):
-            return no_display_view(frame["id"], ended)
-        return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), ended)
+            return no_display_view(frame["id"])
+        return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), "stopped" if stopped else None)
 
     def open(self, frame_id: str, request: SetupOpen, *, by: Actor) -> SetupView:
-        """Open a part, in place of the one under way at the Frame. DisplayRefused: unknown_frame 404;
+        """Open a tool, in place of the one under way at the Frame. DisplayRefused: unknown_frame 404;
         frame_unbound, no_display, session_open, trial_open, lamps_busy and the flow's own 409."""
         with self._db.transaction() as conn:
             frame, house = self._begin_in(conn, frame_id)
@@ -187,10 +191,10 @@ class PgFrameSetup:
             before = _sitting_in(conn, frame, house.now)
             conn.execute("DELETE FROM frame_holds WHERE frame_id=%s", (frame_id,))
             began = None if before is None else before.sitting.began        # its lamps still stand where it set them
-            row = _Row(uuid.uuid4(), Sitting(part=request.part, ask="hang"), 0, 0.0, None,  # type: ignore[arg-type]
+            row = _Row(uuid.uuid4(), Sitting(tool=request.tool, ask=Ask.FIRST), 0, 0.0, None,
                        max(int(house.now), 0 if before is None else before.ask + 1), house.now,
                        None if before is None else before.lamp_asks, house.now)
-            view = self._apply_in(conn, frame, house, row, _step(lambda: opened(request.part, house, began=began)), by=by)
+            view = self._apply_in(conn, frame, house, row, _step(lambda: opened(request.tool, house, began=began)), by=by)
         self._daylight()
         return view
 
@@ -233,13 +237,13 @@ class PgFrameSetup:
             return self._view(frame, house, row, None)
 
     def stop(self, frame_id: str, sitting_id: UUID, *, by: Actor) -> SetupView:
-        """The part ends where it is: what was matched is kept."""
+        """The tool ends where it is: what was matched is kept."""
         with self._db.transaction() as conn:
             frame = self._frame_in(conn, frame_id)
             conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s AND sitting_id=%s", (frame_id, sitting_id))
             _wake_in(conn, frame["device_id"], lamps=True)
-        with self._db.read_snapshot() as conn:              # apart: nothing the view meets brings the part back
-            return self._read_in(conn, self._frame_in(conn, frame_id), "stopped")
+        with self._db.read_snapshot() as conn:              # apart: nothing the view meets brings the sitting back
+            return self._read_in(conn, self._frame_in(conn, frame_id), stopped=True)
 
     def hold(self, frame_id: str, change: HoldChange, *, by: Actor) -> SetupView:
         """"Just for now", until the next sunrise or sunset (12 hours where the house has no place).
@@ -291,20 +295,21 @@ class PgFrameSetup:
         if outcome.undo:
             _withdraw_newest_in(conn, frame_id, row.sitting_id, now=house.now, by=by)
         if outcome.keep:
-            append_matches_in(conn, frame_id, display_id, outcome.keep, now=house.now, sitting_id=row.sitting_id, by=by)
+            append_matches_in(conn, frame_id, display_id, outcome.keep, now=house.now, by=by, made_with=MadeWith(
+                row.sitting_id, row.sitting.tool, self._version, self._file.number))
         self._write_values_in(conn, frame, house, outcome, by=by)
         frame = self._frame_in(conn, frame_id)
         house = self._house_in(conn, frame, house.now)
         if outcome.sitting is None:
             conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s", (frame_id,))
             _wake_in(conn, frame["device_id"], lamps=True)
-            return self._view(frame, house, None, outcome.ended)
+            return self._view(frame, house, None, outcome.ended, tool=row.sitting.tool)
         return self._view(frame, house, self._put_in(
             conn, frame, house, row, outcome.sitting, sequence=row.sequence + 1, by=by), None)
 
     def _write_values_in(self, conn: Any, frame: Mapping[str, Any], house: House, outcome: Outcome, *, by: Actor) -> None:
         """Every value worked out again and written where it changed (module rules, 2)."""
-        if not (outcome.keep or outcome.undo or outcome.neutral or outcome.signal_range or outcome.paper):
+        if not (outcome.keep or outcome.undo or outcome.neutral or outcome.signal_range):
             return
         dimming = self._work_out_in(conn, frame, house, outcome, by=by)
         powers = {} if dimming is None else {
@@ -324,7 +329,7 @@ class PgFrameSetup:
         """The Frame's own values from its standing matches, written where they changed; how each kind of
         bulb dims. None: nothing is known yet."""
         frame_id, display_id, stored = frame["id"], frame["d_id"], stored_picture(frame)
-        matches = matches_in(conn, frame_id, display_id)
+        matches, was = matches_in(conn, frame_id, display_id), facts(house).worked      # `house`: before this step's matches
         if (any(match.kind is Kind.ROOM for match in matches) and house.sun is not None
                 and modelled_light(house) is None and not self._follows_daylight(frame, house)
                 and add_daylight_in(conn, PgHouseLock(), frame_id, frame["name"], self._daylight_source, by=by)):
@@ -335,11 +340,10 @@ class PgFrameSetup:
             picture = replace(picture, software=NEUTRAL_SOFTWARE)
         if outcome.signal_range is not None:
             picture = replace(picture, signal_range=SignalRange(outcome.signal_range))
-        if outcome.paper is not None:
-            lighting = lighting.model_copy(update={"paper": Paper(
-                whiteness=lighting.paper.whiteness, ink_density=_INKS[outcome.paper], profile=None)})
         if worked is not None:
-            picture = replace(picture, light=worked.display, correction=worked.correction or IDENTITY_CORRECTION)
+            picture = replace(picture, light=worked.display, correction=worked.correction or IDENTITY_CORRECTION,
+                              software=software_trimmed(picture.software, None if was is None or outcome.neutral else was.trim,
+                                                        worked.trim))
             lighting = lighting.model_copy(update={"lights": tuple(
                 view for view in worked.lights if view.light in house.lights
                 and house.lights[view.light].measured == (view.reference.kind == "at-reading"))})
@@ -437,6 +441,7 @@ class PgFrameSetup:
         return House(
             now=now, sun=None if place is None else sun_position(place.latitude, place.longitude, now),
             screen=_screen(frame), display=picture.light, signal_range=picture.signal_range.value,
+            software=picture.software,
             correction=None if plain else (picture.correction.tone, picture.correction.matrix), lighting=lighting,
             lights=self._lights_in(conn, frame["id"], lighting), matches=matches_in(conn, frame["id"], frame["d_id"]),
             responses=responses, dimming=dimming_elsewhere_in(conn, responses, but=frame["id"]))
@@ -469,15 +474,17 @@ class PgFrameSetup:
                 colour=colour_light(entry.colour), bulb=bulb)
         return out
 
-    def _view(self, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None) -> SetupView:
+    def _view(self, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None,
+              *, tool: ToolId | None = None) -> SetupView:
         sitting = None
         if row is not None:
             shown, waited = _picture_shown(frame, row), house.now - row.lamps_at
             settled = row.lamp_asks is not None or waited >= LAMPS_LATE_SECONDS or _as_they_were(row.sitting, house)
             sitting = sitting_view(
-                row.sitting_id, row.sequence, row.sitting, house, shown=shown and settled,
+                row.sitting_id, row.sequence, row.sitting, house, self._file, frame["display_name"], shown=shown and settled,
                 late=waited >= LAMPS_LATE_SECONDS, unseen=not shown and house.now - row.asked_at >= PICTURE_LATE_SECONDS)
-        return setup_view(frame["id"], frame["display_name"] or "This display", house, sitting=sitting, hold=setup_hold(frame), ended=ended)
+        return setup_view(frame["id"], frame["display_name"] or "This display", house, self._file, sitting=sitting, hold=setup_hold(frame),
+                          ended=None if ended is None else ended_view(tool, ended, house, self._file))
 
 
 def hold_end(house: HouseTime, now: float) -> float:
@@ -558,7 +565,7 @@ def _picture_shown(frame: Mapping[str, Any], row: _Row) -> bool:
 
 
 def _as_they_were(sitting: Sitting, house: House) -> bool:
-    """After the lamps were handed back: each is on or off as it was when the part began."""
+    """After the lamps were handed back: each is on or off as it was when the tool was opened."""
     return all(light not in house.lights or house.lights[light].on == (level > 0)
                for light, level in sitting.began.items())
 

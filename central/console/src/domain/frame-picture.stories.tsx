@@ -83,7 +83,7 @@ const meta = {
   title: "Domain/FramePicture",
   component: FramePicture,
   decorators: [(Story) => <FrameNames snapshot={HOUSE}><Story /></FrameNames>],
-  args: { frameId: "lobby", session: SESSION, otherFrames: ["hall", "stairs"], setup: null, onSetupChanged: () => {} },
+  args: { frameId: "lobby", frameName: "Lobby", session: SESSION, otherFrames: ["hall", "stairs"], setup: null, onSetupChanged: () => {} },
 } satisfies Meta<typeof FramePicture>;
 
 export default meta;

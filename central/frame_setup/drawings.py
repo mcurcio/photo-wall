@@ -20,6 +20,8 @@ WHITE_CODES: Final = (235, 240, 244, 247, 250, 252, 253, 254)
 ROW: Final = 8                          # squares side by side, mirrored on the phone
 WHITE: Final[Drive] = (1.0, 1.0, 1.0)
 LINE: Final[Drive] = (.75, .75, .75)
+MID: Final[Drive] = (.5, .5, .5)
+PATCH: Final = 3                        # the steady patch is this part of the picture each way
 
 # The grey squares, light to dark: each one's pattern, and which square's grey its lit pixels are (None:
 # full white). CROSS is square 2's light made another way: the two must agree, or this display does not
@@ -87,22 +89,22 @@ def paper(screen: Screen, drive: Drive, hung: tuple[int, ...], at: int) -> Drawi
     return tuple(boxes)
 
 
-def steady(screen: Screen, drive: Drive, *, bright: bool) -> Drawing:
-    """The paper as a patch round card 1 in a picture that is dark or bright."""
-    x, y, wide, tall = cards(screen)[1].box
+def steady(screen: Screen, *, bright: bool) -> Drawing:
+    """One grey patch in the middle of a picture that is dark or bright."""
     left, top, width, height = screen.picture
-    round_it = (max(left, x - wide), top, min(3 * wide, width), min(height, tall + wide))
-    return (flat(left, top, width, height, WHITE if bright else (0, 0, 0)), flat(*round_it, drive),
-            flat(x, y, wide, tall, (0, 0, 0)))
+    wide, tall = width // PATCH, height // PATCH
+    return (flat(left, top, width, height, WHITE if bright else (0, 0, 0)),
+            flat(left + (width - wide) // 2, top + (height - tall) // 2, wide, tall, MID))
+
+
+def even(screen: Screen) -> Drawing:
+    """One plain grey all over: unevenness, and a screen that fades from the side, show best on it."""
+    return (flat(*screen.picture, MID),)
 
 
 def black(screen: Screen) -> Drawing:
     """Nothing lit: one box, since a drawing holds at least one."""
     return (flat(*screen.picture, (0, 0, 0)),)
-
-
-def white(screen: Screen) -> Drawing:
-    return (flat(*screen.picture, WHITE),)
 
 
 def detail(screen: Screen) -> Drawing:
@@ -173,4 +175,4 @@ def square(screen: Screen, fill: Fill, lit_code: int, drive: float) -> Drawing:
 
 
 __all__ = ["BLACK_CODES", "CARDS", "CROSS", "SQUARES", "WHITE_CODES", "Card", "black", "card_boxes", "cards", "detail",
-           "first_squares", "glance", "near_white", "paper", "square", "steady", "white"]
+           "even", "first_squares", "glance", "near_white", "paper", "square", "steady"]

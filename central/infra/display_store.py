@@ -67,7 +67,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, Final
 from uuid import UUID
@@ -181,6 +181,8 @@ from central.infra.frame_setup_rows import (
     SETUP_JOIN,
     next_setup_deadline_in,
     setup_hold,
+    setup_plain_lux,
+    setup_signal_range,
     setup_test_pattern,
     sitting_open_in,
     typed_picture_in,
@@ -213,7 +215,7 @@ from central.infra.power_store import power_policy_in, press_terms_in, take_pres
 from central.installation_models import FrameOutput
 from central.live_session import Lease, begin_lease
 from central.transaction_locks import acquire_runtime_locks
-from contracts.display_correction import correction_from_wire
+from contracts.display_correction import IDENTITY_CORRECTION, correction_from_wire
 from contracts.models import Calibration, frame_output, frame_size_mm
 from contracts.node_calibration import TrialDocument, encode_trial_document, trial_document_key
 from contracts.node_kept_pictures import (
@@ -244,6 +246,7 @@ from contracts.node_output import (
     region_document_key,
 )
 from contracts.node_picture import (
+    NEUTRAL_SOFTWARE,
     PICTURE_LIST,
     TEST_PATTERN_SECONDS,
     DisplayLight,
@@ -1150,7 +1153,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                 "changed_by='central' WHERE device_id=%s AND output_id=%s",
                 (picture_change, digest, Jsonb(json.loads(encode_picture_document(wanted))), now, device_id,
                  output_id))
-            if not _no_display(row) and drawing is None:    # a setup picture is a press, not a value sent
+            # A setup's picture, or its "before", is a press, not a value sent.
+            if not _no_display(row) and drawing is None and setup_plain_lux(row, now) is None:
                 port = Port(device_id, output_id)
                 append_sent_in(conn, port, picture_change, display_id=row["d_id"], frame_id=row["frame_id"], by="central",
                                record=sent_record(session=picture_session(row), now=now,
@@ -1175,19 +1179,30 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     """What the picture document carries for the Display last seen on the Output: the picture in
     force (its open session's draft while live, `reverted` once the lease ran out with no Done;
     `picture.effective_picture`), under the Frame's hold unless a session is live (what is being
-    changed is shown as it is; rules/kept_pictures.py `held`), with a Revert's pending instruction beside it
-    (`picture.with_restore`), or a new Display's (`default_picture`) when none was seen."""
+    changed is shown as it is; rules/kept_pictures.py `held`), under the signal range a setup tries, with a
+    Revert's pending instruction beside it (`picture.with_restore`), or a new Display's (`default_picture`)
+    when none was seen."""
     if _no_display(row):
         return default_picture()
     session = picture_session(row)
+    plain = setup_plain_lux(row, now)
+    if plain is not None:                   # a setup's "before": nothing corrected, as bright as the display draws it
+        stored = stored_picture(row)
+        return replace(stored, software=NEUTRAL_SOFTWARE, correction=IDENTITY_CORRECTION,
+                       light=replace(stored.light, matched_lux=plain))
     hold = None if session is not None and session.lease.live(now) else setup_hold(row)
-    return with_restore(held(effective_picture(stored_picture(row), session, now), hold, now),
+    picture = effective_picture(stored_picture(row), session, now)
+    tried = setup_signal_range(row, now)
+    return with_restore(held(picture if tried is None else replace(picture, signal_range=tried), hold, now),
                         {code: int(value) for code, value in row["hardware_restore"].items()})
 
 
 def _trying(row: Mapping[str, Any], now: float) -> int | None:
     """What `KeptPicture.trying` says of the Display: None without a live session; else a number that rises
-    every TRYING_SAID_SECONDS as the console keeps the session alive (read from its idle deadline)."""
+    every TRYING_SAID_SECONDS as the console keeps the session alive (read from its idle deadline). A setup's
+    "before", and the signal range it tries, are tried the same way, by the sitting's lease."""
+    if setup_plain_lux(row, now) is not None or setup_signal_range(row, now) is not None:
+        return int(row["setup_lease_until"] // TRYING_SAID_SECONDS)
     session = picture_session(row)
     return (int(session.lease.idle_until // TRYING_SAID_SECONDS)
             if session is not None and session.lease.live(now) else None)

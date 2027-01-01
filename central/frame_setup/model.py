@@ -2,7 +2,7 @@
 
 A **match** is what a person saw, kept once and never edited: a card match (the screen and a white
 card looked the same: the drive the screen was given is kept, before any correction), a look at the
-screen alone, a display state opening, or a value typed by hand. Values are worked out from the
+screen alone, a display state opening, a small trim, or a value typed by hand. Values are worked out from the
 standing matches alone (work_out.py).
 
 A **card** is a white sheet hung on the picture's edge: card 1 at the top middle, 2 and 3 low in the
@@ -23,12 +23,13 @@ from central.frame_setup.pad import Closeness
 from contracts.frame_lighting import FrameLight, FrameLighting
 from contracts.light_physics import Linear
 from contracts.models import Model
-from contracts.node_picture import DisplayLight
+from contracts.node_picture import NEUTRAL_SOFTWARE, DisplayLight, SoftwarePicture
 from contracts.room_light import RoomLightId
 
 ACROSS: Final = -1                      # "Across the room" in place of a direction
 Direction = Annotated[int, Field(ge=ACROSS, lt=360)]    # clockwise from the wall's up, degrees, or ACROSS
 CHECK_LIMIT: Final = 0.10               # lights together this far off their sum: a failed check
+TRIM_MAX: Final = 4                     # steps of a trim, either way
 CARDS: Final = (1, 2, 3)
 
 
@@ -41,13 +42,18 @@ class Kind(StrEnum):
     DAYLIGHT = "daylight"
     ANCHOR = "anchor"                   # after the display's settings changed: known light, new state
     REACHES = "reaches"                 # which lights reach this Frame
-    PLAINEST = "plainest"
+    SETTINGS = "settings"               # the TV's checklist
+    PLAINEST = "plainest"               # the grey band
     BLACK = "black"
-    OWN_LIGHT = "own-light"
     WHITE = "white"
     GREYS = "greys"
-    STEADY = "steady"
-    PRINT = "print"
+    STEADY = "steady"                   # does the TV hold still while the picture round a patch changes
+    DIFFERENCE = "difference"
+    SHADOWS = "shadows"
+    GLASS = "glass"                     # lamps or windows seen in the TV's glass
+    SEAT = "seat"
+    TRIM = "trim"
+    CHANGED = "changed"                 # a lamp, or the card or the seat
     STATE = "state"
     TYPED = "typed"
 
@@ -77,7 +83,8 @@ class LitLight(Model):
 class CardSeen(Model):
     """A card match. `light`: what it is about (LIGHT). `low`: at the lamp's low evening level.
     `coloured`: the person judged the colour too. `direction`: where the light is. `sun`: its height
-    and compass direction, degrees."""
+    and compass direction, degrees. `fresh`: no lamp known from before could tie the display's new state,
+    so this match starts its light over (work_out.py `_evening`)."""
     kind: Literal[Kind.LIGHT, Kind.REST, Kind.ROOM, Kind.TOGETHER, Kind.DAYLIGHT, Kind.ANCHOR]
     cards: tuple[CardDrive, ...]        # empty: the cards could not be seen at all (REST: no light)
     closeness: Closeness
@@ -87,6 +94,7 @@ class CardSeen(Model):
     coloured: bool = False
     direction: Direction | None = None
     sun: tuple[float, float] | None = None
+    fresh: bool = False
 
 
 class ReachesSeen(Model):
@@ -97,17 +105,44 @@ class ReachesSeen(Model):
 
 
 class LookSeen(Model):
-    """A look with one answer: the word the person picked. `paper` (PRINT): the paper they chose."""
-    kind: Literal[Kind.PLAINEST, Kind.OWN_LIGHT, Kind.STEADY, Kind.PRINT]
+    """A look with one answer: PLAINEST alike, differ; STEADY yes, no; GLASS yes, no; SEAT clear, seen;
+    DIFFERENCE and SHADOWS right. `unsure`: it could not be told, so nothing follows from it."""
+    kind: Literal[Kind.PLAINEST, Kind.STEADY, Kind.GLASS, Kind.SEAT, Kind.DIFFERENCE, Kind.SHADOWS]
     answer: str = Field(max_length=32)
-    paper: Literal["matte", "canvas", "glossy"] | None = None
+
+
+LineSaid = Literal["done", "not-on-tv", "greyed-out"]
+
+
+class SettingsSeen(Model):
+    """The TV's checklist as the person left it: what was said of each line, by the control it names. `part`:
+    only the lines behind one fault were gone through."""
+    kind: Literal[Kind.SETTINGS] = Kind.SETTINGS
+    part: bool = False
+    lines: dict[str, LineSaid] = Field(max_length=32)
+
+
+class TrimSeen(Model):
+    """Small steps from what was worked out, each a whole number from it, judged on a photo."""
+    kind: Literal[Kind.TRIM] = Kind.TRIM
+    brighter: int = Field(default=0, ge=-TRIM_MAX, le=TRIM_MAX)
+    warmer: int = Field(default=0, ge=-TRIM_MAX, le=TRIM_MAX)
+    shadows: int = Field(default=0, ge=-TRIM_MAX, le=TRIM_MAX)      # more: lighter
+
+
+class ChangedSeen(Model):
+    """Something a match rested on changed: one lamp or its bulb, or the card or the seat (`light` None)."""
+    kind: Literal[Kind.CHANGED] = Kind.CHANGED
+    light: RoomLightId | None = None
 
 
 class BlackSeen(Model):
-    """The first square seen on black (its code; None: none), and the signal range then."""
+    """The first square seen on black (its code; None: none), the signal range then, and whether black
+    itself still looked black (None: not asked, or not told)."""
     kind: Literal[Kind.BLACK] = Kind.BLACK
     first: int | None
     signal_range: str
+    still_black: bool | None = None
 
 
 class WhiteSeen(Model):
@@ -119,17 +154,18 @@ class WhiteSeen(Model):
 class GreysSeen(Model):
     """`answer`: "none" stood out, "some" did (squares still to match), "matched" (`points`: each
     square's drive and the light its pattern gives), "untrue": this display does not show fine
-    patterns truly, so nothing can be read from them."""
+    patterns truly, so nothing can be read from them; "unsure": it could not be told."""
     kind: Literal[Kind.GREYS] = Kind.GREYS
-    answer: Literal["none", "some", "matched", "untrue"]
+    answer: Literal["none", "some", "matched", "untrue", "unsure"]
     points: tuple[tuple[float, float], ...] = ()
 
 
 class StateSeen(Model):
     """A display state opens. The first one holds what the Frame drew with then, so working out never
-    reads a value it wrote; a later one holds only why it opened."""
+    reads a value it wrote; a later one holds only why it opened: "changed", the TV's picture mode or input
+    (its looks are due again), or "light", its Brightness or the signal range (the looks stand)."""
     kind: Literal[Kind.STATE] = Kind.STATE
-    reason: Literal["first", "changed", "deeper"]
+    reason: Literal["first", "changed", "light"]
     matched_lux: float | None = None
     black: float | None = None
     glass: float | None = None
@@ -148,12 +184,14 @@ class TypedSeen(Model):
     corrected: bool = False                                 # the correction changed, to `tone` and `matrix`
     tone: tuple[tuple[int, ...], ...] | None = None
     matrix: tuple[float, ...] | None = None
+    kelvin: bool = False                                    # Photo Wall's colour temperature
+    gamma: bool = False                                     # its gamma
     lights: tuple[FrameLight, ...] = ()                     # every view of each light changed
     changed_lights: tuple[RoomLightId, ...] = ()            # those lights, one with no view here removed
 
 
-Seen = Annotated[CardSeen | ReachesSeen | LookSeen | BlackSeen | WhiteSeen | GreysSeen | StateSeen | TypedSeen,
-                 Field(discriminator="kind")]
+Seen = Annotated[CardSeen | ReachesSeen | LookSeen | SettingsSeen | BlackSeen | WhiteSeen | GreysSeen | StateSeen
+                 | TrimSeen | ChangedSeen | TypedSeen, Field(discriminator="kind")]
 SEEN: Final[TypeAdapter[Seen]] = TypeAdapter(Seen)
 
 
@@ -227,9 +265,10 @@ class House:
     lights: Mapping[RoomLightId, HouseLight]
     matches: tuple[Match, ...]                  # standing, oldest first
     responses: Mapping[RoomLightId, Callable[[float], float]] = field(default_factory=dict)  # metered dimming
+    software: SoftwarePicture = NEUTRAL_SOFTWARE            # Photo Wall's own settings, a trim's steps in them
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
 
 
-__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "SEEN", "BlackSeen", "CardDrive", "CardSeen", "Dimming", "Direction", "GreysSeen",
-           "House", "HouseLight", "Kind", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "StateSeen",
+__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "SEEN", "TRIM_MAX", "BlackSeen", "CardDrive", "CardSeen", "ChangedSeen", "Dimming", "Direction", "GreysSeen",
+           "House", "HouseLight", "Kind", "LineSaid", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "SettingsSeen", "StateSeen", "TrimSeen",
            "TypedSeen", "WhiteSeen", "reach_said"]
