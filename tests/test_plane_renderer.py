@@ -110,6 +110,7 @@ class FakeScreens:
     trial_now: AppliedTrial | None = None
     answer: bool = True
     latency: float = 0.0            # seconds from a commit to its presentation
+    gone: bool = False              # each commit is refused
     busy_handles: set[int] = field(default_factory=set)
     commits: list[tuple[Composition, dict, str, int | None]] = field(default_factory=list)
     grounds: list = field(default_factory=list)          # each commit's ground
@@ -148,6 +149,8 @@ class FakeScreens:
         self.forgotten.append(picture.handle)
 
     def present(self, composition, pictures, grant, tag, picture_change, ground=None, overlay=None):
+        if self.gone:
+            return "output_gone"
         self.log.append("commit")
         self._sequence += 1
         self._committed_at = self.clock()
@@ -2200,11 +2203,12 @@ def test_the_drawn_grant_is_the_admitted_grant_of_the_last_presented_commit():
     assert rig.renderer.drawn_grant(OUTPUT) is None
 
 
-def test_a_playing_video_works_its_screen_out_once_a_frame(monkeypatch):
-    """Of the turns a video's frame takes (its arrival, its draw finished, its commit shown) and the
-    planning tick's present of the same composition, only the one that shows the new picture composes the
-    screen (module rule, Nothing to work out again).
-    Mutation probe: `_still_settled` answers False -> four a frame."""
+def test_a_playing_video_shows_each_frame_without_working_its_screen_out(monkeypatch):
+    """A video's frame commits its picture once, over the turns it takes (its arrival, its draw finished,
+    its commit shown) and the planning tick's present of the same composition, and none of them composes
+    the screen (module rule, Nothing to work out again).
+    Mutation probes: `_still_settled` answers False -> four a frame; `_next_pictures` answers None for a
+    finished picture -> one a frame."""
     rig = Rig()
     clip = video("clip", start=0, end=1000)
     decode = prepared_video(rig, clip)
@@ -2231,7 +2235,30 @@ def test_a_playing_video_works_its_screen_out_once_a_frame(monkeypatch):
         assert rig.present(clip).status == "presented"
         rig.clock.tick()
     assert len(rig.screens.commits) - commits == 10
-    assert len(composed) == 10
+    assert composed == []
+
+
+def test_two_videos_on_a_frame_each_keep_their_newest_picture():
+    """Two visible videos finish a frame in turn: each commit shows the one's new picture and the other's
+    newest, never an older one (module rule, Nothing to work out again).
+    Mutation probe: `_next_pictures` keeps the settled pictures -> the other goes back a frame."""
+    rig = Rig()
+    clips = [video("below", start=0, end=1000), video("above", start=0, end=1000, opacity=.5, priority=2)]
+    for clip in clips:
+        prepared_video(rig, clip)
+    rig.settle(*clips)
+    shown = dict(rig.screens.commits[-1][1])
+    for serial in range(2, 10):
+        which = serial % 2
+        rig.videos[which].push(serial)
+        for _ in range(3):
+            rig.renderer.frame()
+            rig.renderer.finish()
+            rig.clock.tick()
+        now = rig.screens.commits[-1][1]
+        moved = {key for key in now if now[key] != shown[key]}
+        assert moved == {clips[which].layer.assignment_id}
+        shown = dict(now)
 
 
 def test_what_the_frame_draws_next_or_showed_before_moves_a_settled_screens_next_fade():
@@ -2337,7 +2364,7 @@ def test_a_video_whose_next_frame_cannot_be_drawn_fails_its_settled_screen():
 @pytest.mark.parametrize("seed", range(24))
 def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_does_shows(seed, monkeypatch):
     """Two renderers live the same random minute: photos and a video coming and going with fades and
-    without, the show clock stepping, fences late, answers late, the grant, the screen, a trial, the
+    without, the show clock stepping, fences late, answers late, commits refused, the grant, the screen, a trial, the
     picture operations and the lights changing with no present. One works everything out each time. Every
     commit, answer and `due` is the same.
     Mutation probe: leave any one thing out of `_still_settled` -> some seed differs."""
@@ -2365,7 +2392,7 @@ def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_
 
     def change():
         nonlocal serial
-        what = pick.choice(("layers", "frame", "clock", "grant", "screen", "trial", "operations", "lights", "luts", "refuse",
+        what = pick.choice(("layers", "frame", "clock", "grant", "screen", "trial", "operations", "lights", "luts", "refuse", "gone",
                             "video", "video", "video", "hold", "signal", "answer", "present", "release", "prepare", "prepare"))
         if what == "layers":
             state["layers"] = [each for each in names if pick.random() < .6] or names[:1]
@@ -2393,7 +2420,7 @@ def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_
                 "operations": pick.choice((None, *(neutral_operations(OUTPUT, number, DisplayLight(200, .01))
                                                    for number in (1, 2)), replace(neutral_operations(
                                                        OUTPUT, 3, DisplayLight(200, .01)), test_pattern=TestPattern.WHITE))),
-                "answer": pick.random() < .8, "hold": pick.random() < .5, "signal": None, "present": None, "luts": pick.randrange(3), "refuse": pick.random() < .05,
+                "answer": pick.random() < .8, "hold": pick.random() < .5, "signal": None, "present": None, "luts": pick.randrange(3), "refuse": pick.random() < .05, "gone": pick.random() < .3,
                 "lights": RoomLightsDocument(change=pick.randrange(1, 9), lights={})}[what]
 
             def act(rig):
