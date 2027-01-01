@@ -100,7 +100,7 @@ def sign_in(client, fake, return_to="#/frames"):
 
 def signed_in(client, fake) -> dict[str, str]:
     response, cookie = sign_in(client, fake)
-    assert response.headers["location"] == "/#/frames" and cookie is not None, response.headers
+    assert response.headers["location"] == "/?sign_in=done#/frames" and cookie is not None, response.headers
     return cookie
 
 
@@ -174,7 +174,7 @@ def test_start_refuses_an_origin_a_session_cannot_be_bound_to(client, fake, orig
 def test_the_code_flow_signs_a_person_in_and_lands_on_the_return_route(registry, client, fake):
     response, cookie = sign_in(client, fake, return_to="#/frames/portrait?tab=power")
     assert response.status_code == 302
-    assert response.headers["location"] == "/#/frames/portrait?tab=power"
+    assert response.headers["location"] == "/?sign_in=done#/frames/portrait?tab=power"
     assert response.headers["cache-control"] == "no-store"
     headers = response.headers.get_list("set-cookie")
     (issued,) = [header for header in headers if SESSION_COOKIE.fullmatch(header)]
@@ -220,7 +220,7 @@ def test_the_code_flow_through_the_production_client_over_http(registry):
             started, transaction_cookie = start(client)
             authorize = httpx.get(started.headers["location"], follow_redirects=False)
             landed = come_back(client, authorize.headers["location"], transaction_cookie)
-            assert landed.headers["location"] == "/#/frames"
+            assert landed.headers["location"] == "/?sign_in=done#/frames"
             (value,) = [match.group(1) for header in landed.headers.get_list("set-cookie")
                         if (match := SESSION_COOKIE.fullmatch(header))]
             cookie = {"Cookie": f"photo_wall_session={value}"}
@@ -245,14 +245,14 @@ def test_the_code_flow_through_the_production_client_over_http(registry):
                                        "#frames", "#/a\r\nSet-Cookie: x=1"])
 def test_a_return_that_is_not_a_console_hash_route_lands_on_home(client, fake, return_to):
     response, cookie = sign_in(client, fake, return_to=return_to)
-    assert response.headers["location"] == "/" and cookie is not None
+    assert response.headers["location"] == "/?sign_in=done" and cookie is not None
 
 
 def test_a_replayed_state_or_code_is_refused(registry, client, fake):
     started, transaction_cookie = start(client)
     back = fake.approve(started.headers["location"])
     first = come_back(client, back, transaction_cookie)
-    assert first.headers["location"] == "/#/frames"
+    assert first.headers["location"] == "/?sign_in=done#/frames"
     # The same redirect again, with the transaction cookie a thief kept: the code was used.
     replayed = come_back(client, back, transaction_cookie)
     assert replayed.status_code == 302 and replayed.headers["location"] == "/?sign_in=failed"
@@ -346,7 +346,7 @@ def test_the_role_and_its_claim_are_the_deployments_to_name(registry, fake):
         assert sign_in(client, fake)[0].headers["location"] == "/?sign_in=not_allowed"
         fake.grant_role("user-1", "wall-admin")
         response, cookie = sign_in(client, fake)
-        assert response.headers["location"] == "/#/frames"
+        assert response.headers["location"] == "/?sign_in=done#/frames"
         assert client.get(SESSION_PATH, headers=cookie).json()["roles"] == ["owner"]
     with TestClient(app_of(registry, fake, roles_claim=("realm_access", "roles"))) as client:
         assert sign_in(client, fake)[0].headers["location"] == "/?sign_in=not_allowed"

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 
-import { sessionStartUrl, signInView, signsInElsewhere } from "./domain/operator-access/access.ts";
+import { goesToProvider, sessionStartUrl, signInView, signsInElsewhere } from "./domain/operator-access/access.ts";
 import { SignIn } from "./domain/operator-access/sign-in.tsx";
 import { useSnapshot } from "./useSnapshot.js";
 
@@ -15,8 +15,10 @@ const SESSION_CHECK_MS = 2000;
  * button that exchange the token once for the session cookie. The field is cleared on submit and
  * the token is kept nowhere. The card itself is the catalog's (domain/operator-access/sign-in.tsx).
  *
- * On a first load with no session it is the whole page, and the provider's button navigates
- * the page to Central's `session/start`. When a session ends while
+ * On a first load with no session it is the whole page. Through a provider the page then goes to
+ * Central's `session/start` by itself, in place of this history entry, so Back never returns here to be
+ * sent on again; only when there is something to say first (the last sign-in did not finish) does it
+ * wait, with the button (`goesToProvider`). When a session ends while
  * signed in (expired, token rotated) it is an OVERLAY: the shell stays mounted,
  * hidden and inert, with the last snapshot and every draft, until signing in again
  * (flow design §6 (a), Question 6); it then says the work is kept. There the provider's button
@@ -39,12 +41,15 @@ const SESSION_CHECK_MS = 2000;
  *          children?: React.ReactNode}} props
  */
 export function SignInScreen({ open, notice, children }) {
-  const { signIn, snapshot, signInMethod, readSignInMethod, checkSession } = useSnapshot();
+  const { signIn, snapshot, signInMethod, readSignInMethod, checkSession, sessionEpoch } = useSnapshot();
   const dialogRef = useRef(/** @type {HTMLDialogElement|null} */ (null));
   const openRef = useRef(open);
   openRef.current = open;
   const held = snapshot !== null;
-  const view = signInView(signInMethod, notice, held);
+  // Each Log out bumps the session epoch: it is on its way to the provider's own log-out.
+  const leavingTo = open && goesToProvider(signInMethod, notice, held, sessionEpoch > 0)
+    ? sessionStartUrl(window.location.origin, window.location.hash) : null;
+  const view = signInView(signInMethod, notice, held, leavingTo);
   const elsewhere = signsInElsewhere(signInMethod, held);
   const offered = view.body.kind;
 
@@ -98,6 +103,12 @@ export function SignInScreen({ open, notice, children }) {
     }, SESSION_CHECK_MS);
     return () => clearInterval(id);
   }, [open, elsewhere, checkSession]);
+
+  useEffect(() => {
+    if (leavingTo !== null) {
+      window.location.replace(leavingTo);
+    }
+  }, [leavingTo]);
 
   const startAtProvider = () => {
     const url = sessionStartUrl(window.location.origin, window.location.hash);

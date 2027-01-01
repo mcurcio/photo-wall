@@ -43,9 +43,11 @@ export function providerSignInLabel(name: string): string {
   return `${SIGN_IN_LABEL} with ${name}`;
 }
 
-/** The notice for the code Central lands the browser back with (`?sign_in=<code>`) when the
- * provider's sign-in did not finish; a code this console does not know is a plain failure. */
+/** What to say if this browser is still signed out after the code Central landed it back with
+ * (`?sign_in=<code>`): signed in ("done") yet no session means it kept no cookie; the others say why
+ * the provider's sign-in did not finish, a code this console does not know being a plain failure. */
 export function signInResultNotice(code: string): AuthNotice {
+  if (code === "done") return "blocked";
   if (code === "not_allowed") return "notAllowed";
   if (code === "provider_unreachable") return "providerUnreachable";
   return "providerFailed";
@@ -87,7 +89,8 @@ export type SignInBody =
   | { kind: "loading" }
   | { kind: "failed" }
   | { kind: "token" }
-  | { kind: "provider"; label: string };
+  | { kind: "provider"; label: string }
+  | { kind: "leaving"; words: string; href: string; way: string };
 
 /** The sign-in screen as it reads. */
 export interface SignInView {
@@ -98,12 +101,30 @@ export interface SignInView {
   body: SignInBody;
 }
 
-/** The sign-in screen from how Central signs in, the session's notice, and whether the console is
- * still open underneath (a snapshot is held). */
-export function signInView(way: SignInMethod, notice: AuthNotice | null, held: boolean): SignInView {
-  const body: SignInBody = way.method === "token" ? { kind: "token" }
-    : way.method === "provider" ? { kind: "provider", label: providerSignInLabel(way.name ?? SOME_PROVIDER) }
-      : way.status === "failed" ? { kind: "failed" } : { kind: "loading" };
+/**
+ * Whether the page goes to the provider by itself (owner, 2027-01-01: "if I'm not logged in, I should
+ * go right on the keycloak login page"). Not when there is something to say first (`notice`), not over
+ * a console still open underneath (`held`: leaving would lose its unsaved work), and not after Log out
+ * in this page (`loggedOut`), which goes to the provider's own log-out instead.
+ */
+export function goesToProvider(
+  way: SignInMethod, notice: AuthNotice | null, held: boolean, loggedOut: boolean,
+): boolean {
+  return way.method === "provider" && notice === null && !held && !loggedOut;
+}
+
+/** The sign-in screen from how Central signs in, the session's notice, whether the console is
+ * still open underneath (a snapshot is held), and where the page is on its way to, when it goes to the
+ * provider by itself: a link there stays, for a browser whose own going was stopped. */
+export function signInView(
+  way: SignInMethod, notice: AuthNotice | null, held: boolean, leavingTo: string | null = null,
+): SignInView {
+  const provider = way.name ?? SOME_PROVIDER;
+  const body: SignInBody = leavingTo !== null
+    ? { kind: "leaving", words: `Taking you to ${provider}…`, href: leavingTo, way: `Continue to ${provider}` }
+    : way.method === "token" ? { kind: "token" }
+      : way.method === "provider" ? { kind: "provider", label: providerSignInLabel(provider) }
+        : way.status === "failed" ? { kind: "failed" } : { kind: "loading" };
   return { kept: held, problem: notice === null ? null : authNoticeWords(notice, way), body };
 }
 

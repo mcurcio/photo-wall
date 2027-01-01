@@ -96,7 +96,11 @@ CALLBACK_PATH = SESSION_PATH + "/callback"
 BACKCHANNEL_LOGOUT_PATH = SESSION_PATH + "/backchannel-logout"
 # Where the console is served (central/app.py `index`): sign-in and the provider's Log out land here.
 CONSOLE_PATH: Final = "/"
-SIGN_IN_OUTCOME: Final = "sign_in"   # the console reads `?sign_in=<SignInRefusal>` after a failed sign-in
+# How a sign-in ended, for the console (`?sign_in=<code>`): a `SignInRefusal`, or SIGNED_IN. The console
+# goes to the provider by itself when signed out; SIGNED_IN tells it that it has just been there, so a
+# browser that kept no cookie is told so instead of being sent round again.
+SIGN_IN_OUTCOME: Final = "sign_in"
+SIGNED_IN: Final = "done"
 # The sign-in transaction's cookie (decision 0035): sealed, ten minutes, sent only to the two
 # sign-in routes. SameSite=Lax, because the provider's redirect back is a cross-site navigation.
 TRANSACTION_COOKIE = "photo_wall_sign_in"
@@ -256,10 +260,9 @@ def _transaction_cookie(scheme: str | None, value: str, max_age: int) -> str:
             "SameSite=Lax")
 
 
-def _console(redirect: Response, outcome: SignInRefusal | None = None, hash_route: str = "") -> Response:
+def _console(redirect: Response, outcome: str, hash_route: str = "") -> Response:
     """Point a redirect at the console: relative, so it stays on the origin the browser used."""
-    query = f"?{SIGN_IN_OUTCOME}={outcome.value}" if outcome is not None else ""
-    redirect.headers["location"] = CONSOLE_PATH + query + hash_route
+    redirect.headers["location"] = f"{CONSOLE_PATH}?{SIGN_IN_OUTCOME}={outcome}{hash_route}"
     return redirect
 
 
@@ -394,7 +397,7 @@ class _ProviderMode:
             try:
                 address, transaction = access.begin(origin, request.query_params.get("return"), CALLBACK_PATH)
             except ProviderUnreachable:
-                return _console(Response(status_code=302), SignInRefusal.PROVIDER_UNREACHABLE)
+                return _console(Response(status_code=302), SignInRefusal.PROVIDER_UNREACHABLE.value)
             response = Response(status_code=302, headers={"location": address})
             response.headers.append("set-cookie", _transaction_cookie(
                 scheme, seal.seal(transaction), int(policy.TRANSACTION_SECONDS)))
@@ -416,13 +419,13 @@ class _ProviderMode:
             except SignInRefused as refused:
                 _LOG.warning("operator sign-in refused: %s%s", refused.refusal.value,
                              f" ({refused.detail})" if refused.detail else "")
-                return _console(response, refused.refusal)
+                return _console(response, refused.refusal.value)
             scheme = origin_scheme(signed_in.session.origin)
             for header in (issued_cookie(scheme, signed_in.cookie_value),
                            *legacy_clearing_cookies(scheme == "https")):
                 response.headers.append("set-cookie", header)
             _LOG.info("operator signed in: %s", signed_in.session.operator_id)
-            return _console(response, hash_route=transaction.return_to if transaction else "")
+            return _console(response, SIGNED_IN, transaction.return_to if transaction else "")
 
         @app.delete(SESSION_PATH, dependencies=[Depends(_marked)], response_model=LoggedOut)
         def log_out(request: Request) -> Response:

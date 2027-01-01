@@ -30,10 +30,11 @@ export default function App() {
   const signedOut = auth === "signedOut";
 
   // Why the tab is signed out or a sign-in / log-out failed (pass A §7; decision 0035): the words'
-  // one home is domain/operator-access/access.ts. Signed out, the sign-in card says it.
+  // one home is domain/operator-access/access.ts. Signed out, the sign-in card says it; until the first
+  // read answers nobody knows yet whether there is anything to say.
   const notices = (
     <>
-      {authNotice !== null && !signedOut && (
+      {authNotice !== null && auth === "signedIn" && (
         <p className="console__auth-error" role="alert">
           {authNoticeWords(authNotice, signInMethod)}
         </p>
