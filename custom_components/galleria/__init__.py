@@ -20,7 +20,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import CONF_ORIGIN, DOMAIN
 from .coordinator import CentralCoordinator, GalleriaConfigEntry, GalleriaRuntime, pi_signal
 from .door import CentralDoor, DoorUnavailable
-from .entity import central_device, installation_device, node_device
+from .entity import central_device, frame_device, installation_device, node_device
 from .states import StatePublisher
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.UPDATE]
@@ -55,8 +55,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry) -> 
         devices.async_get_or_create(config_entry_id=entry.entry_id, **node_device(runtime, serial))
 
     entry.async_on_unload(async_dispatcher_connect(hass, pi_signal(entry.entry_id), node_read))
-    runtime.sync_pis(hass, entry)
-    entry.async_on_unload(runtime.central.async_add_listener(lambda: runtime.sync_pis(hass, entry)))
+
+    @callback
+    def central_read() -> None:
+        """Every Node and Frame as Central lists it: renamed there, its device is renamed here. Its entities keep
+        their ids, which Home Assistant takes from a name only when it first adds one."""
+        runtime.sync_pis(hass, entry)
+        if runtime.central.data is None:
+            return
+        for device in (*(node_device(runtime, serial) for serial in runtime.pis),
+                       *(frame_device(runtime, frame_id) for frame_id in runtime.central.data.frames())):
+            devices.async_get_or_create(config_entry_id=entry.entry_id, **device)
+
+    central_read()
+    entry.async_on_unload(runtime.central.async_add_listener(central_read))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

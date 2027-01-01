@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .contract import DrivenBy, FrameReport, node_name
+from .contract import DrivenBy, FrameReport
 from .coordinator import (
     CentralCoordinator,
     GalleriaConfigEntry,
@@ -40,18 +40,19 @@ def installation_device(origin: str) -> DeviceInfo:
 
 
 def node_device(runtime: GalleriaRuntime, serial: str) -> DeviceInfo:
-    """The one device of a Node and its layers: named by the contract's naming rule, its model the kind
-    the Node last stated ("Node" until it states one)."""
-    reading = runtime.pis[serial].data
+    """The one device of a Node and its layers: named as Central names it (decision 0064), its model the
+    kind the Node last stated ("Node" until it states one): what tells it from a Frame of the same name."""
+    reader = runtime.pis[serial]
+    reading = reader.data
     node = None if reading is None or isinstance(reading.node, str) else reading.node
-    return DeviceInfo(identifiers={(DOMAIN, f"player:{serial}")}, name=node_name(serial),
+    return DeviceInfo(identifiers={(DOMAIN, f"player:{serial}")}, name=reader.called,
                       manufacturer="Photo Wall", model=(node["kind"] if node else None) or "Node", serial_number=serial,
                       via_device=(DOMAIN, f"installation:{runtime.origin}"))
 
 
 def frame_device(runtime: GalleriaRuntime, frame_id: str) -> DeviceInfo:
-    frame = runtime.central.data.frames().get(frame_id) if runtime.central.data else None
-    return DeviceInfo(identifiers={(DOMAIN, f"frame:{frame_id}")}, name=frame["name"] if frame else frame_id,
+    """A Frame Central lists, named as Central names it."""
+    return DeviceInfo(identifiers={(DOMAIN, f"frame:{frame_id}")}, name=runtime.central.data.frames()[frame_id]["name"],
                       manufacturer="Photo Wall", model="Frame",
                       via_device=(DOMAIN, f"installation:{runtime.origin}"))
 

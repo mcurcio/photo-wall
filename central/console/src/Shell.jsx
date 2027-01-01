@@ -3,6 +3,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "
 import { bootFactsFrom } from "./bootFacts.js";
 import { WIDE_QUERY } from "./design/tokens.ts";
 import { centralWord } from "./domain/central-words.ts";
+import { FrameNames } from "./domain/frame-names.tsx";
 import { houseVerdict } from "./domain/frame-status.ts";
 import { hostsNow } from "./domain/hosts-read.ts";
 import { countBadge } from "./domain/needs-you.ts";
@@ -395,6 +396,7 @@ export function Shell({ hidden = false }) {
         </div>
         <main ref={mainRef} className="shell__main" tabIndex={-1}>
           {current === null && <p className="page__loading">Loading…</p>}
+          <FrameNames snapshot={snapshot}>
           {showRoutes.map((show) => (
             <Page
               key={show.section}
@@ -407,6 +409,7 @@ export function Shell({ hidden = false }) {
           {entry !== null && !SHOW.has(entry.section) && (
             <Page key={entry.section} entry={entry} ctx={ctx} ready={ready} />
           )}
+          </FrameNames>
         </main>
       </div>
 

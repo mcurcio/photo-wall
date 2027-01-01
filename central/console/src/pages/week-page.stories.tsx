@@ -31,7 +31,7 @@ export const Default: Story = {};
 export const Held: Story = { args: held };
 /** All off pressed while a Node is off: which Frames it did not reach. */
 export const NotReached: Story = {
-  args: { ...held, read: { ...held.read, unreached: [{ device_id: "device-a", frame_ids: ["bedroom"], why: "offline" as const }] } },
+  args: { ...held, read: { ...held.read, unreached: [{ device_id: "device-a", name: "Bedroom Node", frame_ids: ["bedroom"], why: "offline" as const }] } },
 };
 /** No Schedule this week: how to add one. */
 export const NoSchedule: Story = { args: empty };

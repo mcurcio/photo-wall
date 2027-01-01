@@ -512,7 +512,7 @@ def test_the_next_node_waits_for_the_version_the_player_and_the_frame_of_the_one
         assert fleet.reboots == [first]
         fleet.stated[first] = fleet.on("v9.0.0", "start-2")
         _settle(page, times=2)
-        expect(row).to_contain_text(re.compile(r"On v9\.0\.0 · waiting for frame-\d"))
+        expect(row).to_contain_text(re.compile(r"On v9\.0\.0 · waiting for Frame frame-\d"))
         assert fleet.reboots == [first]
         fleet.words.clear()  # Central's own word again: Showing
         _settle(page, times=2)
@@ -572,12 +572,12 @@ def test_a_node_waited_for_ten_minutes_pauses_saying_what_is_missing(page, regis
         _settle(page, times=2)
         fleet.restart(first)
         _settle(page, times=2)
-        expect(_rows(page).nth(0)).to_contain_text("waiting for frame-")
+        expect(_rows(page).nth(0)).to_contain_text("waiting for Frame frame-")
         page.clock.fast_forward(10 * 60 * 1000)
         _settle(page)
         keep = _section(page, "Put on the wall")
         expect(keep.get_by_role("status")).to_have_text("Paused · 0 of 2 Nodes on this release", timeout=10_000)
-        expect(keep).to_contain_text("Not back after 10 minutes: waiting for frame-")
+        expect(keep).to_contain_text("Not back after 10 minutes: waiting for Frame frame-")
         _settle(page, times=4)
         assert fleet.reboots == [first]
 

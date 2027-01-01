@@ -8,7 +8,7 @@ import type { NeedsYou, NodeLayerView, PlayerReason, PortConnection, PortLayerVi
 import type { LayerSay } from "../patterns/layer-status.tsx";
 import { dayLabel, minuteTime } from "../timeWords.js";
 import { setTime } from "./display-words.ts";
-import type { FedFrame } from "./fed-frame.ts";
+import { type FedFrame, frameSaid } from "./fed-frame.ts";
 import { CANT_TELL, type LayerWords, SEE_NODE } from "./layer-words.ts";
 import { badSeverity } from "./need-severity.ts";
 import { unknownWhy } from "./node-words.ts";
@@ -84,7 +84,7 @@ export function portSays(port: PortLayerView, context: PortContext): LayerWords 
         : dropsWhenOff ? { text: "This display also does this when it is switched off." } : null,
     feeds === null
       ? { text: "No Frame is placed here.", links: [{ text: CONNECT_FROM_A_FRAME, href: context.wallHref, onward: true }] }
-      : { text: "Feeds", links: [{ text: feeds.name, href: feeds.href }] },
+      : { text: "Feeds", links: [{ text: frameSaid(feeds.name), href: feeds.href }] },
     ...noPicture(port, context),
   ];
   return {
@@ -122,7 +122,7 @@ function noPicture({ no_picture: none }: PortLayerView, context: PortContext): L
   const { why, see, then } = reason;
   const href = { player: context.playerHref, central: context.centralHref };
   const next = then === undefined ? null : then.at !== "frame" ? { text: then.link, href: href[then.at] }
-    : feeds === null ? null : { text: `${then.link} ${feeds.name}`, href: feeds.href };
+    : feeds === null ? null : { text: `${then.link} ${frameSaid(feeds.name)}`, href: feeds.href };
   return [
     { text: `${dark}: ${why}`, links: see === undefined ? undefined : [{ text: "See Central", href: href[see], onward: true }] },
     ...(then === undefined || next === null ? [] : [{ text: then.text, links: [{ ...next, onward: true }] }]),

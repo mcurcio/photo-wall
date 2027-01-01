@@ -93,7 +93,7 @@ def test_each_choice_of_a_port_says_by_itself_which_one_it_is():
         # The same model of Display: its Node tells it apart, and that Node is offline.
         ('Hall Node · HDMI 1 · Samsung 55"', "Offline"),
         # Central does not serve the Node: nothing is said of its Display.
-        ("Node device-c · HDMI 1", None),
+        ("Unknown Node · HDMI 1", None),
         # Nobody hears from the Node: not that no display was seen.
         ("Hall Node · HDMI 2", "Offline")]
     assert out["choices"][1]["named"] == "HDMI 2 of Node 3f2a9c"

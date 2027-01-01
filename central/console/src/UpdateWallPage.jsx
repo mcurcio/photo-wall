@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { useConfirm } from "./ConfirmAction.jsx";
 import { FactLine } from "./domain/fact-line.tsx";
-import { frameList } from "./domain/fed-frame.ts";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { readinessWords, wallOn, wallPrevious } from "./domain/releases/model";
 import { newestReboot, rebootNamed } from "./domain/reboot.ts";
 import { fact, words } from "./facts.js";
@@ -414,9 +414,9 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
   );
 }
 
-/** The Frames a planned Node feeds, by name: "Feeds Fireplace, Hall". */
+/** The Frames a planned Node feeds: "Feeds Frame Fireplace, Frame Hall" (the Node may have the same name). */
 const feeds = (entry, snapshot) => (entry.frames.length === 0 ? "Feeds no Frame"
-  : `Feeds ${frameList(snapshot, entry.frames.map((frame) => frame.frameId))}`);
+  : `Feeds ${entry.frames.map(({ frameId }) => frameSaid(frameLabel(snapshot, frameId))).join(", ")}`);
 
 /** The Keep plan named in the Keep confirmation, in reboot order, the skipped ones apart. */
 function PlanNames({ plan, skipped, snapshot }) {

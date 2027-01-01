@@ -132,7 +132,7 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         # No binding control on a port: a fed port links to its Frame, a free one to the Wall.
         expect(_main(page).get_by_role("button", name=re.compile(r"^(Connect|Disconnect from)"))).to_have_count(0)
         expect(_port(page, "HDMI 1").get_by_role(
-            "link", name="Kitchen", exact=True)).to_have_attribute("href", "#/wall/frames/kitchen/overview")
+            "link", name="Frame Kitchen", exact=True)).to_have_attribute("href", "#/wall/frames/kitchen/overview")
         free = _port(page, "HDMI 2")
         expect(free.get_by_role("link", name="Connect it from a Frame's Hardware tab", exact=True)
                ).to_have_attribute("href", "#/wall")

@@ -79,7 +79,7 @@ async def test_an_entry_creates_central_the_installation_a_device_per_node_and_a
         assert device is not None, identifier
         assert device.via_device_id == installation.id
     node = devices.async_get_device(identifiers={(DOMAIN, "player:p1")})
-    assert (node.name, node.model, node.serial_number) == ("Node p1", "Raspberry Pi 5", "p1")
+    assert (node.name, node.model, node.serial_number) == ("Hall Pi", "Raspberry Pi 5", "p1")
     assert state_of(hass, "sensor", f"galleria_{ORIGIN}_central_version").state == "0.35.0"
     assert state_of(hass, "binary_sensor", f"galleria_{ORIGIN}_hub_connected").state == STATE_ON
     overheads = state_of(hass, "sensor", f"galleria_{ORIGIN}_room_light_overheads")
@@ -102,6 +102,21 @@ async def test_a_pi_central_lists_later_gets_its_devices(hass: HomeAssistant, en
     assert devices.async_get_device(identifiers={(DOMAIN, "player:p9")}) is not None
     assert devices.async_get_device(identifiers={(DOMAIN, "frame:frame-9")}) is not None
     assert ("p9", "10.0.0.9") in pis.calls
+
+
+async def test_a_rename_in_central_renames_the_devices_and_keeps_every_entity_id(
+        hass: HomeAssistant, entry: MockConfigEntry, door: FakeDoor) -> None:
+    """A Node and a Frame given the same name both take it (decision 0064); their models tell them apart."""
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    before = {each.unique_id: each.entity_id for each in er.async_entries_for_config_entry(registry, entry.entry_id)}
+    listing = json.loads(door.state[contract.INSTALLATION_KEY])
+    listing["frames"][0]["name"] = listing["players"][0]["name"] = "Mantel"
+    door.state[contract.INSTALLATION_KEY] = wire(contract.INSTALLATION_KEY, listing)
+    await read_all(hass, entry)
+    node, frame = (devices.async_get_device(identifiers={(DOMAIN, identifier)}) for identifier in ("player:p1", "frame:frame-1"))
+    assert [(each.name, each.model) for each in (node, frame)] == [("Mantel", "Raspberry Pi 5"), ("Mantel", "Frame")]
+    assert {each.unique_id: each.entity_id for each in er.async_entries_for_config_entry(registry, entry.entry_id)} == before
+    assert state_of(hass, "sensor", NODE_P1).name == "Mantel Node"
 
 
 # ---- I2: what Galleria publishes ----
@@ -443,9 +458,9 @@ async def test_a_node_is_one_device_with_a_sensor_per_layer(hass: HomeAssistant,
     assert sensors == {device.id}
     assert [(state_of(hass, "sensor", unique_id).name, state_of(hass, "sensor", unique_id).state)
             for unique_id in LAYERS_OF_P1] == [
-        ("Node p1 Node", "healthy"), ("Node p1 Player", "running"),
-        ("Node p1 HDMI 1", "connected"), ("Node p1 Display on HDMI 1", "on"),
-        ("Node p1 HDMI 2", "disconnected"), ("Node p1 Display on HDMI 2", "cant_tell")]
+        ("Hall Pi Node", "healthy"), ("Hall Pi Player", "running"),
+        ("Hall Pi HDMI 1", "connected"), ("Hall Pi Display on HDMI 1", "on"),
+        ("Hall Pi HDMI 2", "disconnected"), ("Hall Pi Display on HDMI 2", "cant_tell")]
 
 
 @pytest.mark.parametrize(("stated", "word", "faults", "starting"), [
@@ -537,7 +552,7 @@ async def test_an_upgrade_keeps_the_player_s_entity_and_its_device(hass: HomeAss
     assert entity_id(hass, "sensor", "galleria_player_p1_state") == player.entity_id == "sensor.hall_pi_player"
     assert hass.states.get(player.entity_id).state == "running"
     after = devices.async_get_device(identifiers={(DOMAIN, "player:p1")})
-    assert (after.id, after.name, after.model, after.area_id) == (device.id, "Node p1", "Raspberry Pi 5", "hall")
+    assert (after.id, after.name, after.model, after.area_id) == (device.id, "Hall Pi", "Raspberry Pi 5", "hall")
     assert [found.id for found in devices.devices.values() if found.serial_number == "p1"] == [device.id]
 
 
@@ -551,7 +566,7 @@ async def test_a_node_s_device_takes_the_kind_it_states_once_it_is_read(hass: Ho
     await settle(hass)
     devices = dr.async_get(hass)
     device = devices.async_get_device(identifiers={(DOMAIN, "player:p2")})
-    assert (device.name, device.model) == ("Node p2", "Node")
+    assert (device.name, device.model) == ("Stairs Pi", "Node")
     pis.readings["p2"] = read
     await read_all(hass, new)
     assert devices.async_get_device(identifiers={(DOMAIN, "player:p2")}).model == "Raspberry Pi 5"
@@ -656,7 +671,7 @@ async def test_a_player_of_another_schema_major_raises_a_repair_issue(hass: Home
     pis.set("p1", player_birth="unreadable", frames="unreadable")
     await read_all(hass, entry)
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "unreadable_player_p1")
-    assert issue is not None and issue.translation_placeholders == {"name": "Node p1"}
+    assert issue is not None and issue.translation_placeholders == {"name": "Hall Pi"}
     assert state_of(hass, "sensor", "galleria_frame_frame-1_light").state == STATE_UNAVAILABLE
     pis.set("p1", player_birth=birth(), frames=())
     await read_all(hass, entry)

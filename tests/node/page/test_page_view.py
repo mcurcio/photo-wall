@@ -105,8 +105,17 @@ def untold(power: Power | None = Power.ON) -> Node:
 def test_a_well_node_says_nothing_needs_you_and_what_its_frame_shows():
     assert top(shown()) == (Severity.OK, NOTHING_NEEDED)
     assert says(shown(), "HDMI 1") == ["Showing this photo since <300s ago>."]
-    assert view(shown()).name == "Node 28d0c1" and view(shown()).about == "Raspberry Pi 5 · Version v1.2.3"
+    assert view(shown()).about == "Raspberry Pi 5 · Version v1.2.3 · Serial ends in 28d0c1"
     assert [one.title for one in view(shown()).sections] == ["HDMI 1", "Player", "Node", "Central"]
+
+
+def test_a_node_and_its_frame_are_called_what_central_calls_them_and_the_page_says_which_is_which():
+    """Decision 0064. Never told (Central is an older release, or not yet there), it makes no name up."""
+    told = view(shown().named("Mantel", "Mantel"))
+    assert (told.name, told.about) == ("Mantel", "Raspberry Pi 5 · Version v1.2.3")
+    assert [(one.title, one.name) for one in told.sections][:1] == [("HDMI 1", "Frame Mantel")]
+    untold = view(shown())
+    assert (untold.name, untold.sections[0].name) == ("This Pi", None)
 
 
 # --- the top line never reads well over something not known, and counts each trouble once ------------
@@ -462,6 +471,8 @@ def test_two_frames_held_apart_are_named_by_their_ports():
         "HDMI-A-2", OutputBinding("attic", 1, 1))
     assert power_says(two.powered(setup(hold=(Power.OFF, None)))) == (
         ["HDMI 1: Held off until you resume.", "HDMI 2: On and off by the schedule."], True)
+    named = two.powered(setup(hold=(Power.OFF, None))).named("Mantel", "Mantel")  # only the first is told
+    assert power_says(named)[0] == ["Frame Mantel: Held off until you resume.", "HDMI 2: On and off by the schedule."]
     both = press_of(UUID(int=7), Power.OFF, setup(), "until-resumed", ["attic", "hall"], NOW)
     assert power_says(two.powered(setup(), both))[0][0] == "Held off until you resume."
 

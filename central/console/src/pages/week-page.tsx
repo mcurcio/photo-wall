@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
+import { UNKNOWN_FRAME } from "../domain/fed-frame";
 import { NightOffEditor, type NightOffDraft, type NightOffView } from "../domain/night-off-editor";
 import {
   HOLD_LASTS_WORDS, HoldBanner, type HoldLasts, HoldLastsControl, holdingWords, type HoldView, PowerButtons, PowerLane,
@@ -116,7 +117,7 @@ export function WeekPage({ snapshot, schedules = null, hidden = false }: {
   /** Central's read time on the house clock, for "until 23:00" (null before a read). */
   const nowWords = () => (readAt.current === null || read === null || !read.ok ? null : houseLocal(readAt.current, read.zone));
   const [sceneSaid, setSceneSaid] = useState<string | null>(null);
-  const frames = (served?.inventory?.frames ?? []).map((frame) => ({ id: frame.id, name: frame.name ?? frame.id }));
+  const frames = (served?.inventory?.frames ?? []).map((frame) => ({ id: frame.id, name: frame.name ?? UNKNOWN_FRAME }));
 
   const onHold = async (power: "on" | "off") => {
     // A fresh request id per press; a press retried after Central did not answer reuses it.
@@ -231,7 +232,7 @@ function WeekTop({ view }: { view: WeekViewProps }) {
       <HoldLastsControl value={read.holdLasts} busy={busy} onChange={onHoldLasts} />
       <HoldBanner holds={holds} names={names} now={now} busy={busy} onResume={onResume} />
       {said !== null && <Note live>{said}</Note>}
-      <UnreachedNodes nodes={read.unreached} names={names} />
+      <UnreachedNodes nodes={read.unreached} />
       <Inline label="Weeks">
         <Button variant="ghost" aria-label="Previous week" onClick={() => onWeek(addDays(week.first_day, -7))}>Previous</Button>
         <Button variant="ghost" disabled={thisWeek} onClick={() => onWeek(null)}>This week</Button>

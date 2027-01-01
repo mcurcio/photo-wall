@@ -1,5 +1,6 @@
 import { appHandle, fact, words } from "./facts.js";
 import { rebootOffer, rebootTarget } from "./fleetCommands.js";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameStatusIn, piReports } from "./domain/frame-status.ts";
 import { servedNode } from "./domain/hosts-read.ts";
 import { newestReboot, rebootFailure, rebootNamed, rebootWords } from "./domain/reboot.ts";
@@ -252,12 +253,6 @@ export function statedLayers(hosts, deviceId) {
   return hosts === null || hosts.failed ? null : servedNode(hosts.read, deviceId)?.layers ?? null;
 }
 
-/** "Kitchen, Hall": Frames by their names. */
-function frameNames(snapshot, frameIds) {
-  const names = new Map((snapshot?.inventory?.frames ?? []).map((frame) => [frame.id, frame.name]));
-  return frameIds.map((frameId) => names.get(frameId) || `Frame ${frameId}`).join(", ");
-}
-
 /** The Frames a Node on the release is still waited for: those available when its reboot was sent, or, for
  * one this page did not reboot, those getting ready (every one while Home's read cannot say). */
 function awaitedFrames(snapshot, deviceId, sent) {
@@ -370,7 +365,7 @@ function afterStart({ layers, snapshot, deviceId, target, sent, waitedMs }) {
     sent === null ? "" : ", on another start than before this page's reboot"}${more}.` }) });
   const missing = player === "starting_up" ? "its Player is starting up"
     : player !== "running" ? "its Player cannot be told yet"
-      : awaited.length > 0 ? `waiting for ${frameNames(snapshot, awaited)}` : null;
+      : awaited.length > 0 ? `waiting for ${awaited.map((frameId) => frameSaid(frameLabel(snapshot, frameId))).join(", ")}` : null;
   if (missing === null) {
     return row(deviceId, "back", `${on} · Player running${sent !== null && sent.available.length > 0 ? " · its Frames are back" : ""}`,
       evidence(`, and its Player running. ${sent === null ? "This page did not reboot it, and none of its Frames is getting ready"

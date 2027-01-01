@@ -72,7 +72,6 @@ DISPLAY_STATE_BYTES: Final = 1024
 PORT_CONNECTIONS: Final = ('connected', 'disconnected', 'cant_tell')
 DISPLAY_WORDS: Final = ('on', 'off', 'another_input', 'not_responding', 'cant_tell')
 NODE_FAULTS: Final = ('too_hot', 'low_power', 'storage_low', 'clock_not_set', 'start_failed', 'part_stopped')
-NODE_NAME_CHARACTERS: Final = 6
 CANT_TELL: Final = 'cant_tell'
 LIGHT_SENSOR_KEY: Final = 'light-sensor'
 LIGHT_SENSOR_BYTES: Final = 64
@@ -1123,12 +1122,3 @@ def bus_server_name(serial: str) -> str:
     if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
         raise ValueError("node_link_serial")
     return "node-N" + hashlib.sha256(serial.encode()).hexdigest()[:24]
-
-
-def node_name(serial: str) -> str:
-    """A Node's name from its serial, what Central calls one nobody named that feeds no Frame: "Node " and its
-    last characters. ValueError("node_link_serial")
-    for a serial outside SERIAL_PATTERN."""
-    if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
-        raise ValueError("node_link_serial")
-    return "Node " + serial[-NODE_NAME_CHARACTERS:]

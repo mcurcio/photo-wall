@@ -9,6 +9,7 @@ import type { ShapeBin } from "../patterns/shape-map";
 import { analyseFit, readFitSettings, saveFitSettings } from "../photoFitApi.js";
 import { sourceName } from "../sourceNames.js";
 import { countText, countWords, pixelSize, sinceTime } from "../timeWords.js";
+import { frameSaid } from "./fed-frame.ts";
 
 /*
  * How a selection of photos fits the Frames (follow-ups 2026-10-11, slice C1): the analysis's
@@ -187,7 +188,7 @@ function shapeOf(frame: FrameFit): number {
 /** Each judged Frame whose screen size is not known, in one sentence of its own (frame box run
  * fb-10): "Its screen size is not known yet, so no photo is judged for it." when it is the only
  * Frame judged, else naming it. */
-export function unsizedWords(analysis: FitAnalysis, name: (frameId: string) => string = (id) => id): string[] {
+export function unsizedWords(analysis: FitAnalysis, name: (frameId: string) => string): string[] {
   const alone = analysis.frames.length === 0 && analysis.unsized.length === 1;
   return analysis.unsized.map((frameId) => alone
     ? "Its screen size is not known yet, so no photo is judged for it."
@@ -257,7 +258,7 @@ export function isThin(frame: FrameFit, frames: number): boolean {
 
 /** A thin Frame (see {@link isThin}) in words: what the Planner will do with so few. The one
  * sentence for "Few photos", wherever a Frame with few photos is drawn. */
-export function thinWords(frame: FrameFit, frames: number, name = frame.frame_id): string {
+export function thinWords(frame: FrameFit, frames: number, name: string): string {
   const fits = fitCount(frame);
   const only = `Only ${countWords(fits, "photo")} ${fits === 1 ? "fits" : "fit"} ${name}`;
   if (frames > 1) {
@@ -273,7 +274,7 @@ export function percentWords(limit: number): string {
 
 /** The answer in one line, each part starting with a capital: "Fits 5 of 6 Frames · No photo
  * fits hall · Only 1 photo fits stairs". */
-export function lineWords(analysis: FitAnalysis, name: (frameId: string) => string = (id) => id): string {
+export function lineWords(analysis: FitAnalysis, name: (frameId: string) => string): string {
   const frames = analysis.frames;
   if (frames.length === 0) return noFrameWords(analysis, name);
   const empty = frames.filter((frame) => frame.photos > 0 && !hasFit(frame)).map((frame) => name(frame.frame_id));
@@ -380,9 +381,9 @@ function draftOutputWords(frame: FrameFit): string {
  * its own alert (design fix round 3: never "hall has no photo that fits" beside "Nothing
  * fits"). Several Frames: "Fits 1 of 2 Frames"; one Frame: the selection's count, as its tile
  * says how many fit it. */
-export function stripWords(analysis: FitAnalysis): string {
+export function stripWords(analysis: FitAnalysis, name: (frameId: string) => string): string {
   const frames = analysis.frames;
-  if (frames.length === 0) return noFrameWords(analysis);
+  if (frames.length === 0) return noFrameWords(analysis, name);
   if (frames.length === 1) return countedWords(analysis);
   const fits = frames.filter((frame) => frame.photos === 0 || hasFit(frame)).length;
   return `Fits ${fits} of ${frames.length} Frames`;
@@ -390,7 +391,7 @@ export function stripWords(analysis: FitAnalysis): string {
 
 /** An answer with no Frame judged, in one line: why each named Frame was not, else that there is
  * none. */
-function noFrameWords(analysis: FitAnalysis, name?: (frameId: string) => string): string {
+function noFrameWords(analysis: FitAnalysis, name: (frameId: string) => string): string {
   return analysis.unsized.length > 0 ? unsizedWords(analysis, name).join(" ")
     : "There is no Frame to show them on yet";
 }
@@ -447,8 +448,8 @@ export function judgedWords(judged: JudgedAt, analysis: FitAnalysis): string | n
 }
 
 export interface BoardOptions {
-  /** A Frame's name (its id by default). */
-  name?: (frameId: string) => string;
+  /** A Frame's name: never left out, so a board can't show an id (decision 0064). */
+  name: (frameId: string) => string;
   /** Where a Frame's name leads, if anywhere. */
   href?: (frameId: string) => string | undefined;
   /** What the board is judged at, as the host knows it ({@link judgedWords} says it, from the
@@ -507,6 +508,7 @@ function frameView(frame: FrameFit, name: string, href: string | undefined, aler
   return {
     key: frame.frame_id,
     name,
+    said: frameSaid(name),
     aspect,
     ratio: ratioWords(frame.aspect),
     lead: frame.lead === null ? null : cropOf(frame.lead, frame.aspect, "fits"),
@@ -549,8 +551,8 @@ function mostWords(analysis: FitAnalysis): string | null {
 }
 
 /** Central's answer as the Fit board draws it (patterns/fit-board.tsx). */
-export function boardView(analysis: FitAnalysis, options: BoardOptions = {}): FitBoardView {
-  const name = options.name ?? ((id: string) => id);
+export function boardView(analysis: FitAnalysis, options: BoardOptions): FitBoardView {
+  const { name } = options;
   const most = mostWords(analysis);
   const count = analysis.frames.length;
   const sharing = options.sharing ?? count;
@@ -564,7 +566,7 @@ export function boardView(analysis: FitAnalysis, options: BoardOptions = {}): Fi
       : null;
   return {
     summary: countedWords(analysis),
-    stripLine: stripWords(analysis),
+    stripLine: stripWords(analysis, name),
     line: options.lineOutput && analysis.frames.length === 1
       ? `${lineWords(analysis, name)} · ${draftOutputWords(analysis.frames[0])}`
       : lineWords(analysis, name),
@@ -602,7 +604,7 @@ function failureWords(error: string): string {
 
 /** A read's state as the Fit board draws it: a failure with an answer before it keeps that
  * answer, greyed, as Can't tell since it was read. */
-export function boardState(state: LoadState<FitAnalysis>, options: BoardOptions = {}): FitBoardState {
+export function boardState(state: LoadState<FitAnalysis>, options: BoardOptions): FitBoardState {
   switch (state.status) {
     case "loading":
       return { status: "loading" };

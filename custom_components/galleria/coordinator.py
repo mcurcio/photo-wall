@@ -33,7 +33,6 @@ from .contract import (
     RoomLightsListing,
     Versions,
     decode_central_state,
-    node_name,
 )
 from .door import CentralDoor, DoorUnavailable
 from .lamps import LampKeeper
@@ -111,24 +110,31 @@ class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
 
 
 class PiCoordinator(DataUpdateCoordinator[PiReading]):
-    """One Node, read through its door every POLL_SECONDS at the address Central lists for it."""
+    """One Node, read through its door every POLL_SECONDS at the address and by the name Central lists for it."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, serial: str, address: str | None) -> None:
-        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {node_name(serial)}", update_interval=_INTERVAL)
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, serial: str, called: str, address: str | None) -> None:
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {called}", update_interval=_INTERVAL)
         self.serial = serial
+        self.called = called
         self.address = address
+
+    def listed(self, player: PlayerListing) -> None:
+        """What Central lists for this Node now."""
+        self.called = player["name"]
+        self.name = f"{DOMAIN} {self.called}"
+        self.address = player["address"]
 
     async def _async_update_data(self) -> PiReading:
         if self.address is None:
-            raise UpdateFailed(f"Central lists no address for {node_name(self.serial)}")
+            raise UpdateFailed(f"Central lists no address for {self.called}")
         reading = await read_pi(self.serial, self.address)
         if reading == "pi_unreachable":
-            raise UpdateFailed(f"{node_name(self.serial)} at {self.address} is unreachable")
+            raise UpdateFailed(f"{self.called} at {self.address} is unreachable")
         issue = f"unreadable_player_{self.serial}"
         if reading.player_birth == "unreadable":
             ir.async_create_issue(self.hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.WARNING,
                                   translation_key="unreadable_player",
-                                  translation_placeholders={"name": node_name(self.serial)})
+                                  translation_placeholders={"name": self.called})
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
         return reading
@@ -150,16 +156,16 @@ class GalleriaRuntime:
 
     @callback
     def sync_pis(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        """One PiCoordinator per Node in Central's installation, at the address it lists now."""
+        """One PiCoordinator per Node in Central's installation, at the address and by the name it lists now."""
         if self.central.data is None:
             return
         for serial, player in self.central.data.players().items():
             reader = self.pis.get(serial)
             if reader is None:
-                reader = self.pis[serial] = PiCoordinator(hass, entry, serial, player["address"])
-                entry.async_create_task(hass, reader.async_refresh(), f"{DOMAIN} first read of {serial}")
-            elif reader.address != player["address"]:
-                reader.address = player["address"]
+                reader = self.pis[serial] = PiCoordinator(hass, entry, serial, player["name"], player["address"])
+                entry.async_create_task(hass, reader.async_refresh(), f"{DOMAIN} first read of {reader.called}")
+            else:
+                reader.listed(player)
 
 
 type GalleriaConfigEntry = ConfigEntry[GalleriaRuntime]

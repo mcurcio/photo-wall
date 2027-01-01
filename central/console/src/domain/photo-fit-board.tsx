@@ -18,6 +18,8 @@ import {
   useFitAnalysis,
 } from "./photo-fit";
 import { PhotoSheet } from "./photo-sheet";
+import { frameLabel, frameSaid } from "./fed-frame";
+import { useFrameName } from "./frame-names";
 import { type Box, boxPixels, screenOf, WHOLE_SCREEN } from "./position-box";
 import type { Turn } from "./turn-words";
 
@@ -44,7 +46,7 @@ export function useFitRead(question: FitQuestion | null,
 
 /** A read in one line, for a host's own line (a phone's count line, a card): null while it
  * has no answer. */
-export function fitLine(state: LoadState<FitAnalysis>, name?: (frameId: string) => string): string | null {
+export function fitLine(state: LoadState<FitAnalysis>, name: (frameId: string) => string): string | null {
   const value = state.status === "ready" ? state.value : state.status === "failed" ? state.last : null;
   return value === null ? null : lineWords(value, name);
 }
@@ -75,7 +77,7 @@ function unjudged(snapshot: object | null, frameId: string, words: string): Fram
   if (frame === undefined || screen === null) return null;
   const { width, height } = boxPixels({ ...WHOLE_SCREEN, ...frame.calibration?.fit }, screen);
   return {
-    key: frameId, name: frameId, aspect: width / height, ratio: ratioWords(width / height), lead: null, emptyText: "",
+    key: frameId, name: frameLabel(snapshot, frameId), said: frameSaid(frameLabel(snapshot, frameId)), aspect: width / height, ratio: ratioWords(width / height), lead: null, emptyText: "",
     count: words, segments: [], samples: [], checked: null, detail: null, alert: null, why: null,
     draft: null,
   };
@@ -88,9 +90,8 @@ function unjudged(snapshot: object | null, frameId: string, words: string): Fram
  * before any photo is chosen (`read` null), at its Position's shape, empty. `sharing`: the Frames
  * chosen so far, whom the photos are shared between.
  */
-export function frameChoiceTiles(read: FitRead | null, snapshot: object | null, sharing: number,
-  name?: (frameId: string) => string): (frameId: string) => React.ReactNode {
-  const state = read === null ? null : boardState(read.state, { name, sharing: Math.max(sharing, 1) });
+export function frameChoiceTiles(read: FitRead | null, snapshot: object | null, sharing: number): (frameId: string) => React.ReactNode {
+  const state = read === null ? null : boardState(read.state, { name: (id) => frameLabel(snapshot, id), sharing: Math.max(sharing, 1) });
   const view = state !== null && (state.status === "ready" || state.status === "cant-tell") ? state.view : null;
   const faded = state !== null && (state.status === "cant-tell" || (state.status === "ready" && state.updating));
   const judged = new Map((view?.frames ?? []).map((frame) => [frame.key, frame]));
@@ -101,7 +102,7 @@ export function frameChoiceTiles(read: FitRead | null, snapshot: object | null, 
   };
 }
 
-export interface PhotoFitBoardProps extends BoardOptions {
+export interface PhotoFitBoardProps extends Omit<BoardOptions, "name"> {
   read: FitRead;
   size: "full" | "compact" | "strip" | "line";
   /** What leads the board at this moment (patterns/fit-board.tsx `FitBoardLead`). */
@@ -125,7 +126,8 @@ export interface PhotoFitBoardProps extends BoardOptions {
  */
 export function PhotoFitBoard({ read, size, lead, named, title, heading, action, collapse, ...options }: PhotoFitBoardProps) {
   const [open, setOpen] = useState<{ sample: CropView; frameKey: string } | null>(null);
-  const state = boardState(read.state, options);
+  const name = useFrameName();
+  const state = boardState(read.state, { ...options, name });
   const answer = read.state.status === "ready" ? read.state.value
     : read.state.status === "failed" ? read.state.last : null;
   return (
@@ -139,7 +141,7 @@ export function PhotoFitBoard({ read, size, lead, named, title, heading, action,
         sample={open?.sample ?? null}
         frames={answer?.frames ?? []}
         focus={open?.frameKey ?? null}
-        name={options.name}
+        name={name}
       />
     </>
   );
@@ -152,12 +154,12 @@ export interface FitBoardForProps extends Omit<PhotoFitBoardProps, "read"> {
 }
 
 /** A Fit board that reads its own question. */
-export function FitBoardFor({ question, live, tier, size, lead, named, title, heading, action, collapse, name, href,
+export function FitBoardFor({ question, live, tier, size, lead, named, title, heading, action, collapse, href,
   judged, rescue, lineOutput }: FitBoardForProps) {
   const read = useFitRead(question, { live, tier });
   return (
     <PhotoFitBoard read={read} size={size} lead={lead} named={named} title={title} heading={heading} action={action}
-      collapse={collapse} name={name} href={href} judged={judged} rescue={rescue} lineOutput={lineOutput} />
+      collapse={collapse} href={href} judged={judged} rescue={rescue} lineOutput={lineOutput} />
   );
 }
 

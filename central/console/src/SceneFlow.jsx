@@ -36,7 +36,7 @@ import { SaveBar } from "./patterns/save-bar.tsx";
 import { SCENE, SCHEDULE, scene as sceneWords } from "./showWords.js";
 import { FramesStep, KindStep, MediaStep, PhotosStep, PlaybackStep, ReviewStep, SceneTroubles } from "./SceneSteps.jsx";
 import { useCandidates } from "./useCandidates.js";
-import { frameLabel } from "./domain/fed-frame.ts";
+import { frameLabel, frameSaid, UNKNOWN_FRAME } from "./domain/fed-frame.ts";
 import { useHouseCropLimit } from "./domain/photo-fit.ts";
 import { raiseAction, useFitRead } from "./domain/photo-fit-board.tsx";
 import { scenePhotoLines, scenePhotoLinesFrom } from "./domain/scene-photo-lines.ts";
@@ -176,7 +176,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
       ),
     }));
     setVanished(
-      `${gone.map((frameId) => seenNames.current.get(frameId) ?? frameId).join(", ")} ${gone.length === 1 ? "was" : "were"} deleted and removed from this Scene.`,
+      `${gone.map((frameId) => seenNames.current.get(frameId) ?? UNKNOWN_FRAME).join(", ")} ${gone.length === 1 ? "was" : "were"} deleted and removed from this Scene.`,
     );
   }, [loaded, frameKey, names, value.targets, draft.key, patch]);
 
@@ -249,7 +249,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
     () =>
       inStepOrder(
         sceneProblems({ ...value, loadingMedia: candidates.loading, noMedia, unsized: candidates.unsized,
-          named: (frameId) => names.get(frameId) ?? frameId }, takenIds, {
+          named: (frameId) => names.get(frameId) ?? UNKNOWN_FRAME }, takenIds, {
           editing: editingId !== null,
         }),
         SCENE_FIELD_STEP,
@@ -641,7 +641,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
             !draft.seeded?.targets.includes(route.initialTarget) && (
               <div className="notice notice--warn" role="status">
                 <p>
-                  {`Your open Scene draft was kept. Frame ${frameLabel(snapshot, route.initialTarget)} was not added.`}
+                  {`Your open Scene draft was kept. ${frameSaid(frameLabel(snapshot, route.initialTarget))} was not added.`}
                 </p>
                 <button type="button" onClick={() => flow.openField("targets")}>Choose Frames</button>
               </div>

@@ -26,6 +26,7 @@ from support.frames import frame_create
 from support.node_statements import link_commits
 from support.trial_bus import worker_trials
 
+from central import registry as registry_module
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import OutputLossLedger
@@ -43,6 +44,7 @@ from central.registry import Enrollment, OutputReport, enrollment_message
 from contracts.node_calibration import trial_document_key
 from contracts.node_kept_pictures import KEPT_PICTURES_KEY
 from contracts.node_link import Pipe
+from contracts.node_names import NODE_NAMES_KEY, decode_node_names
 from contracts.node_output import (
     BEST_DETECTED,
     DisplayIdentity,
@@ -253,14 +255,39 @@ def test_one_serial_reported_by_two_outputs_at_once_is_shared(registry):
     assert second["display_id"] != _seen(registry, pi, "HDMI-A-1")["display_id"]
 
 
+def _spare(registry) -> str:
+    enroll_pi(registry, "pi-spare")
+    return "pi-spare"
+
+
+def test_a_node_is_told_what_it_and_its_frames_are_called_and_told_again_after_a_rename(registry, monkeypatch):
+    """Decision 0064. Mutation probe: drop the wake from `rename_frame` or `name_node` -> `woken` is short."""
+    woken: list[str] = []
+    monkeypatch.setattr(registry_module, "wake_every_node_in", lambda conn: woken.append("every"))
+    pi = enroll_pi(registry, "pi-a")
+    kitchen = _frame(registry, "kitchen")
+    _bind(registry, kitchen, pi, "HDMI-A-2")
+
+    def told():
+        names = decode_node_names(_documents(registry, "pi-a")[NODE_NAMES_KEY])
+        return names.node, [(each.output_id, each.name) for each in names.frames]
+
+    registry.rename_frame(kitchen, "Mantel", by="console")
+    assert told() == ("Mantel Node", [("HDMI-A-2", "Mantel")])
+    registry.name_node(device_id_for_serial("pi-a"), "Mantel", by="console")
+    assert told() == ("Mantel", [("HDMI-A-2", "Mantel")]) and woken == ["every", "every"]
+    registry.retire(device_id_for_serial(_spare(registry)), by="console")
+    assert len(woken) == 3                      # its name is free for another to be called by
+
+
 def test_the_output_document_changes_only_when_its_body_does(registry):
     pi = enroll_pi(registry, "pi-a")
     _bind(registry, _frame(registry, "kitchen"), pi, "HDMI-A-1")
     first = _documents(registry, "pi-a")
-    assert sorted(first) == [output_document_key("HDMI-A-1"), output_document_key("HDMI-A-2"),
-                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), KEPT_PICTURES_KEY, POWER_SETUP_KEY, POWER_PRESS_KEY,
+    assert sorted(first) == sorted([output_document_key("HDMI-A-1"), output_document_key("HDMI-A-2"),
+                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), KEPT_PICTURES_KEY, NODE_NAMES_KEY, POWER_SETUP_KEY, POWER_PRESS_KEY,
                              region_document_key("HDMI-A-1"), region_document_key("HDMI-A-2"),
-                             trial_document_key("HDMI-A-1"), trial_document_key("HDMI-A-2")]
+                             trial_document_key("HDMI-A-1"), trial_document_key("HDMI-A-2")])
     document = decode_output_document(first[output_document_key("HDMI-A-1")])
     assert (document.change, document.method, document.power.now, document.power.test) == (
         1, BEST_DETECTED, Power.ON, None)

@@ -6,11 +6,14 @@ import { formatRoute } from "../routes.js";
 import { Link } from "../ui/link";
 import { Section } from "../ui/section";
 import { Stack } from "../ui/stack";
+import { nodeSaid } from "./fed-frame";
 
 /** A Node that does not hold what is stored for it now (central/node_reach.py `UnreachedNode`): each Node
  * works its own on and off times, and keeps its displays' pictures, from what it holds. */
 export interface UnreachedNode {
   device_id: string;
+  /** What Central calls it. */
+  name: string;
   frame_ids: readonly string[];
   why: "offline" | "waiting" | "cant-tell";
 }
@@ -18,12 +21,12 @@ export interface UnreachedNode {
 const POWER_KEYS = { offline: "nodeOffline", waiting: "nodeWaiting", "cant-tell": "nodeCantTell" } as const;
 
 /** What each kind of setting says of a Node without it, by why. */
-const WORDS: Record<"power" | "picture", (why: UnreachedNode["why"], frames: string) => string> = {
-  power: (why, frames) => powerWords(POWER_KEYS[why], { frames }),
-  picture: (why, frames) => ({
-    offline: `Central can't reach the Node of ${frames}. It goes on with the picture settings it has, and takes these when it is back.`,
-    waiting: `The Node of ${frames} was sent these picture settings and has not taken them.`,
-    "cant-tell": `Central can't tell whether the Node of ${frames} has these picture settings.`,
+const WORDS: Record<"power" | "picture", (why: UnreachedNode["why"], node: string) => string> = {
+  power: (why, node) => powerWords(POWER_KEYS[why], { node }),
+  picture: (why, node) => ({
+    offline: `Central can't reach ${node}. It goes on with the picture settings it has, and takes these when it is back.`,
+    waiting: `${node} was sent these picture settings and has not taken them.`,
+    "cant-tell": `Central can't tell whether ${node} has these picture settings.`,
   })[why],
 };
 
@@ -63,22 +66,20 @@ export function useUnreached(read: () => Promise<UnreachedRead>, asking: boolean
 
 export interface UnreachedNodesProps {
   nodes: readonly UnreachedNode[];
-  /** Every current Frame's name, by id. */
-  names: Readonly<Record<string, string>>;
   /** What was changed: Night off and the holds, or picture settings. */
   about?: "power" | "picture";
 }
 
-/** The Nodes a change (Night off, All off or All on, or a copy of picture settings) did not reach, by their Frames; nothing when every
+/** The Nodes a change (Night off, All off or All on, or a copy of picture settings) did not reach; nothing when every
  * Node has it. */
-export function UnreachedNodes({ nodes, names, about = "power" }: UnreachedNodesProps) {
+export function UnreachedNodes({ nodes, about = "power" }: UnreachedNodesProps) {
   if (nodes.length === 0) return null;
   return (
     <Section title={POWER.notEverywhere} frame="plain">
       <Stack>
         {nodes.map((node) => (
           <Note key={node.device_id}>
-            {WORDS[about](node.why, node.frame_ids.map((frameId) => names[frameId] ?? frameId).join(", "))}
+            {WORDS[about](node.why, nodeSaid(node.name))}
             {" "}
             <Link href={formatRoute({ section: "hardware", id: node.device_id })}>{POWER.openNode}</Link>
           </Note>

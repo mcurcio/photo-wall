@@ -41,6 +41,7 @@ from appliance.kernel.display_paths import (
 from appliance.kernel.unix_credentials import receive_credential_packet
 from contracts.node_calibration import decode_trial_document, trial_document_key
 from contracts.node_kept_pictures import KEPT_PICTURES_KEY, KeptPictures, decode_kept_pictures
+from contracts.node_names import NODE_NAMES_KEY
 from contracts.node_output import (
     OUTPUT_IDS,
     CentralCard,
@@ -592,6 +593,8 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 on_kept(document)
             elif key == POWER_PRESS_KEY:
                 on_terms(document)
+            elif key == NODE_NAMES_KEY:
+                pass                      # the Node's own page reads it (appliance/page/statements.py)
             else:
                 raise ValueError("display_document_key")
         except ValueError as error:

@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from central.db import Database, TransactionClock
 from central.fleet.node_bus_presence import bus_links_in, node_reach
+from central.fleet.node_names import node_names_in
 from central.infra.house_store import house_time_in
 from central.infra.kept_picture_rows import frame_pictures_in
 from central.infra.node_link_latest import latest_values_in, stated_values
@@ -84,7 +85,7 @@ def _unreached[T](conn: Any, asked: Mapping[str, object], key: str, decode: Call
     stored now, from the value it states under `key` (None: none)."""
     if not asked:
         return ()
-    links = bus_links_in(conn, asked)
+    links, names = bus_links_in(conn, asked), node_names_in(conn)
     stated = stated_values(latest_values_in(conn, _DISPLAY_LINE, key, of_players=False), decode, key)
     found = []
     for device_id in sorted(asked):
@@ -97,7 +98,7 @@ def _unreached[T](conn: Any, asked: Mapping[str, object], key: str, decode: Call
         why: UnreachedWhy = "offline" if reach == "offline" else "waiting" if reach == "online" else "cant-tell"
         if (why == "waiting" and held is None) or link["hub"] == "no_hub":
             continue
-        found.append(UnreachedNode(device_id=device_id, frame_ids=tuple(frame_ids), why=why))
+        found.append(UnreachedNode(device_id=device_id, name=names[device_id].called, frame_ids=tuple(frame_ids), why=why))
     return tuple(found)
 
 

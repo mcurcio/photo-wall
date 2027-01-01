@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { BindingFacet } from "../BindingFacet.jsx";
+import { UNKNOWN_FRAME } from "../domain/fed-frame";
 import { FrameDisplay } from "../domain/frame-display";
 import type { WallAsk } from "../domain/everyday-words";
 import { frameActions } from "../domain/frame-actions";
@@ -237,7 +238,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   const nodeHref = isBound(frame) ? piHref(snapshot, frame.device_id as string) : null;
   return (
     <EntityPage header={
-      <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
+      <FramePageHeader name={frame.name ?? UNKNOWN_FRAME} status={status} wall={walls.size > 1 ? frame.surface_id : null}
         fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
         onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<NameAnswer>}
@@ -264,7 +265,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
       />
       <Tabs label="Frame settings" tabs={TABS} value={tab} onValueChange={(next) => choose(next as Tab)}>
         {unreached !== null && SETTING_TABS.includes(tab) && (
-          <FrameNotReached at={unreached.at} name={frame.name ?? frameId} />
+          <FrameNotReached at={unreached.at} name={frame.name ?? UNKNOWN_FRAME} />
         )}
         {tab === "overview" && setup.following && setup.view?.sitting != null && (
           <SittingStep sitting={setup.view.sitting} display={setup.view.display_name} lights={setup.view.lights} busy={setup.busy}
@@ -272,7 +273,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         )}
         {tab === "overview" && !setup.following && (
           <>
-            <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? frameId} why={why} />
+            <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? UNKNOWN_FRAME} why={why} />
             {isBound(frame) && (
               <FrameSetup view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}
                 now={(snapshot as { readAt?: number } | null)?.readAt ?? null}

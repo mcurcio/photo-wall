@@ -6,7 +6,7 @@
  */
 import { sourceName } from "../sourceNames.js";
 import { sinceTime } from "../timeWords.js";
-import { frameNames } from "./fed-frame.ts";
+import { frameNames, UNKNOWN_FRAME } from "./fed-frame.ts";
 
 interface PlanningIssue {
   code: string; target?: string | null; scene_id?: string | null; source_ref?: string | null; reason?: string | null;
@@ -33,7 +33,7 @@ const UNBOUND = "frame_unbound";
 function centralLine({ code, target, reason }: PlanningIssue, names: ReadonlyMap<string, string>): string {
   if (code === UNBOUND && target) {
     const id = target.replace(/^frame:/, "");
-    return `${names.get(id) ?? `Frame ${id}`}: no HDMI port feeds it, so Central plans nothing for it.`;
+    return `${names.get(id) ?? UNKNOWN_FRAME}: no HDMI port feeds it, so Central plans nothing for it.`;
   }
   if (code === REFUSED) return reason ? `Central could not plan it: ${reason.replace(/\.$/, "")}.` : "Central could not plan it.";
   return "Part of it could not be planned.";
@@ -49,7 +49,7 @@ export function scenePhotoLines(snapshot: object | null, sceneId: string | undef
   const framed = issues.flatMap(({ code, target }) => {
     if (!Object.hasOwn(FRAME_LINES, code) || !target) return [];
     const id = target.replace(/^frame:/, "");
-    return [{ name: names.get(id) ?? `Frame ${id}`, text: FRAME_LINES[code] }];
+    return [{ name: names.get(id) ?? UNKNOWN_FRAME, text: FRAME_LINES[code] }];
   }).sort((a, b) => a.name.localeCompare(b.name) || a.text.localeCompare(b.text));
   const unprepared = issues.filter((issue) => issue.code === NOT_PREPARED)
     .map((issue) => (issue.source_ref ? `A photo of ${sourceName(issue.source_ref)} could not be prepared.` : "A photo could not be prepared."))

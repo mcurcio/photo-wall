@@ -7,6 +7,7 @@ import { nodeName } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
 import { Stack } from "../ui/stack";
 import { dialogOutcome, type PortWrites, reread } from "./equipment";
+import { nodeSaid, UNKNOWN_FRAME } from "./fed-frame";
 
 /**
  * A Node's HDMI port and what is done to it, written once (design language
@@ -134,7 +135,7 @@ interface InventoryFrame {
 
 interface Inventory { inventory?: { frames?: InventoryFrame[] }; runtime?: unknown }
 
-const frameName = (frame: InventoryFrame) => frame.name || `Frame ${frame.id}`;
+const frameName = (frame: InventoryFrame) => frame.name || UNKNOWN_FRAME;
 
 /** A Disconnect of one bound Frame as it reads now; null when the snapshot shows it unbound. */
 export function disconnectRequest(snapshot: object | null, bootFacts: object | null, frameId: string): DisconnectRequest | null {
@@ -187,7 +188,7 @@ export function DisconnectDialog({ request, writes, refresh, onClose, finalFocus
     return dialogOutcome(answer);
   };
   return (
-    <SaveDialog title={`Disconnect ${request.name} from ${request.node}?`} action={`Disconnect ${request.name}`}
+    <SaveDialog title={`Disconnect ${request.name} from ${nodeSaid(request.node)}?`} action={`Disconnect ${request.name}`}
       onSave={send} onClose={() => onClose(taken.current)} finalFocus={finalFocus}>
       {() => (
         <Stack>

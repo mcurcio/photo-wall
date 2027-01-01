@@ -15,6 +15,7 @@ class UnreachedNode(Model):
     Central does not reach it, so it goes on with what it holds; `waiting`: it is reached and has not taken it
     yet; `cant-tell`: Central cannot say whether it reaches it."""
     device_id: str
+    name: str                 # what the Node is called (central/fleet/node_names.py)
     frame_ids: tuple[Identifier, ...]
     why: UnreachedWhy
 

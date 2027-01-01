@@ -45,7 +45,7 @@ const TALL = 9 / 16;
 const FOUR_THREE = 4 / 3;
 
 export const LIVING: FrameFitView = {
-  key: "living-room", name: "living-room", aspect: WIDE, ratio: "16:9",
+  key: "living-room", name: "living-room", said: "Frame living-room", aspect: WIDE, ratio: "16:9",
   lead: crop("l0", 3, 2, WIDE, 0.4),
   emptyText: "Not checked yet",
   count: "1,520 of 1,689 fit",
@@ -73,7 +73,7 @@ export const LIVING: FrameFitView = {
 };
 
 export const HALL: FrameFitView = {
-  key: "hall", name: "hall", aspect: TALL, ratio: "9:16",
+  key: "hall", name: "hall", said: "Frame hall", aspect: TALL, ratio: "9:16",
   lead: null,
   emptyText: "",
   count: "0 of 1,689 fit",
@@ -94,7 +94,7 @@ export const HALL: FrameFitView = {
 };
 
 export const OFFICE: FrameFitView = {
-  key: "office", name: "office", aspect: FOUR_THREE, ratio: "4:3",
+  key: "office", name: "office", said: "Frame office", aspect: FOUR_THREE, ratio: "4:3",
   lead: crop("o0", 4, 3, FOUR_THREE),
   emptyText: "Not checked yet",
   count: "1,601 of 1,689 fit",
@@ -145,7 +145,7 @@ export const READY: FitBoardView = {
 
 /** A Frame with a single photo that fits: it fits, but too few to change. */
 export const STAIRS: FrameFitView = {
-  key: "stairs", name: "stairs", aspect: 2 / 3, ratio: "2:3",
+  key: "stairs", name: "stairs", said: "Frame stairs", aspect: 2 / 3, ratio: "2:3",
   lead: crop("s0", 2, 3, 2 / 3),
   emptyText: "Not checked yet",
   count: "1 of 1,689 fit",

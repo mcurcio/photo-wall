@@ -5,7 +5,7 @@
  */
 import type { NeedsYou, NodeLayersView } from "../generated/contract";
 import { type PlayerRow, playersByDevice } from "../players.js";
-import { type FedFrame, fedFrame, frameNames } from "./fed-frame";
+import { type FedFrame, fedFrame, frameNames, UNKNOWN_FRAME } from "./fed-frame";
 import type { HostsNow, ServedNode } from "./hosts-read";
 
 export interface NodeRow {
@@ -35,7 +35,7 @@ export function nodeRows(snapshot: object | null, bootFacts: object | null, { la
     return {
       deviceId: record.deviceId, name: record.name, givenName: givenName(record, node), record, retired: record.standing === "retired",
       feeds: new Map(record.frames.map(({ frameId, outputId }) =>
-        [outputId, fedFrame(frameId, names.get(frameId) ?? `Frame ${frameId}`)])),
+        [outputId, fedFrame(frameId, names.get(frameId) ?? UNKNOWN_FRAME)])),
       layers: node?.layers ?? null, needs: node?.needs_you ?? [],
     };
   });

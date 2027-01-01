@@ -229,11 +229,6 @@ def test_display_state_round_trips(state: node_ports.DisplayState) -> None:
     assert set(decoded) == _fields("DisplayState")
 
 
-@pytest.mark.parametrize("serial", ["10000000f328d0c1", "aa11", "x" * 128])
-def test_node_name_is_the_node_links(serial: str) -> None:
-    assert contract.node_name(serial) == node_link.node_name(serial)
-
-
 def test_the_words_and_keys_are_the_layers() -> None:
     assert contract.NODE_FAULTS == tuple(fault.value for fault in layers.NodeFault)
     assert contract.PORT_CONNECTIONS == tuple(word.value for word in layers.PortConnection)

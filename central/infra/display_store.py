@@ -173,6 +173,7 @@ from central.displays.views import (
     software_view,
 )
 from central.fleet.node_bus_presence import bus_links_in, node_reach
+from central.fleet.node_names import node_names_in
 from central.infra.frame_setup_rows import (
     SETUP_COLUMNS,
     SETUP_JOIN,
@@ -219,6 +220,7 @@ from contracts.node_kept_pictures import (
     encode_kept_pictures,
 )
 from contracts.node_link import Pipe
+from contracts.node_names import NODE_NAMES_KEY, FedFrameName, NodeNames, encode_node_names
 from contracts.node_output import (
     OUTPUT_IDS,
     DisplayIdentity,
@@ -1038,7 +1040,8 @@ _TEST_JOIN: Final = f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason
 
 def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProjection) -> dict[str, bytes]:
     """The Node's power setup (POWER_SETUP_KEY, decision 0059) and the pictures its displays keep
-    (KEPT_PICTURES_KEY, decision 0060), first, so a Pi has them before the documents that changed with them, and key -> encoded document for each Output of the
+    (KEPT_PICTURES_KEY, decision 0060), first, so a Pi has them before the documents that changed with them, what it and its Frames are called
+    (NODE_NAMES_KEY, decision 0064), and key -> encoded document for each Output of the
     Node at Central's `now`: its Output document,
     raising `document_change` only when its body differs from the one recorded, and its picture
     document, raising `picture_change` only when `picture_digest` differs (each its own columns of the
@@ -1066,7 +1069,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     house = house_time_in(conn)
     policy = power_policy_in(conn, now)
     rows = conn.execute(
-        "SELECT seen.output_id, seen.display_identity, f.id AS frame_id, f.generation AS frame_generation, "
+        "SELECT seen.output_id, seen.display_identity, f.id AS frame_id, f.name AS frame_name, f.generation AS frame_generation, "
         "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, "
         f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, {SETUP_COLUMNS}, seen.document_change, seen.document_digest, "
         "seen.region_change, seen.region_digest, seen.picture_change, f.calibration, "
@@ -1082,7 +1085,10 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         POWER_SETUP_KEY: encode_power_setup(setup_of(
             policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now)),
         KEPT_PICTURES_KEY: encode_kept_pictures(KeptPictures(tuple(
-            kept for row in rows if (kept := picture_to_keep(row, trying=_trying(row, now), now=now)) is not None)))}
+            kept for row in rows if (kept := picture_to_keep(row, trying=_trying(row, now), now=now)) is not None))),
+        NODE_NAMES_KEY: encode_node_names(NodeNames(node=node_names_in(conn)[device_id].called, frames=tuple(
+            FedFrameName(output_id=row["output_id"], name=row["frame_name"])
+            for row in rows if row["frame_name"] is not None and row["output_id"] in OUTPUT_IDS)))}
     for row in rows:
         output_id = row["output_id"]
         if output_id not in OUTPUT_IDS:

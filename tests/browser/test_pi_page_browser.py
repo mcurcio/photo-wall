@@ -41,7 +41,7 @@ class Pi:
         self.takes = True
         self.pressed: list[Power | None] = []
         self.node: Node = well().says(display_state()).frames(frame_report("kitchen", presenting=Presenting(
-            assignment_id="a", asset_id="b", since=AT - 300, window=(0, 0, 1, 1), aspect=1.5)))
+            assignment_id="a", asset_id="b", since=AT - 300, window=(0, 0, 1, 1), aspect=1.5))).named("Mantel", "Mantel")
         self._port = 0
         self.start()
 
@@ -100,7 +100,7 @@ def test_it_follows_the_pi_by_itself_and_says_when_it_stops_answering(browser: B
     time.sleep(FRESH_SECONDS + .1)                       # one drawing serves everyone this long, by the Pi's clock
     page.clock.run_for(REFRESH_SECONDS * 1000)
     expect(page.get_by_text("1 thing needs you")).to_be_visible()
-    expect(page).to_have_title("1 thing needs you · Node 28d0c1")
+    expect(page).to_have_title("1 thing needs you · Mantel")
     assert "UTC" not in page.locator("body").inner_text()
     assert problems == []
 

@@ -192,19 +192,19 @@ def test_why_a_player_cannot_be_told_stands_in_the_nodes_section_unless_the_node
 
 
 def test_a_port_names_the_frame_it_feeds_and_never_how_the_frame_is():
-    assert port_says(port()) == ([("ok", "Connected")], "2560 × 1440", ["Feeds Kitchen"])
+    assert port_says(port()) == ([("ok", "Connected")], "2560 × 1440", ["Feeds Frame Kitchen"])
     assert port_says(port(), feeds=None)[2] == ["No Frame is placed here. Connect it from a Frame's Hardware tab"]
     out = port(state="disconnected", picture_size=None)
     assert port_says(out, need("port", "disconnected"))[2] == [
-        "Check the cable at both ends, and that the display has power.", "Feeds Kitchen"]
+        "Check the cable at both ends, and that the display has power.", "Feeds Frame Kitchen"]
     drops = port(state="disconnected", picture_size=None, meant_off=True, display=display(state="cant_tell", drops_signal_when_off=True))
-    assert port_says(drops)[2] == ["This display also does this when it is switched off.", "Feeds Kitchen"]
+    assert port_says(drops)[2] == ["This display also does this when it is switched off.", "Feeds Frame Kitchen"]
     silent = port(state="cant_tell", picture_size=None)
-    assert port_says(silent, on=node(reach="offline"))[2] == ["See Node.", "Feeds Kitchen"]
+    assert port_says(silent, on=node(reach="offline"))[2] == ["See Node.", "Feeds Frame Kitchen"]
     # The Node says which of its parts stopped; nothing here guesses that one did.
-    assert port_says(silent, on=node(wrong=["part_stopped"]))[2] == ["See Node.", "Feeds Kitchen"]
-    assert port_says(silent)[2] == ["The Node has not said anything about this port yet.", "Feeds Kitchen"]
-    assert port_says({**silent, "since": NOW - 60})[2] == ["The Node cannot say what is on this port now.", "Feeds Kitchen"]
+    assert port_says(silent, on=node(wrong=["part_stopped"]))[2] == ["See Node.", "Feeds Frame Kitchen"]
+    assert port_says(silent)[2] == ["The Node has not said anything about this port yet.", "Feeds Frame Kitchen"]
+    assert port_says({**silent, "since": NOW - 60})[2] == ["The Node cannot say what is on this port now.", "Feeds Frame Kitchen"]
 
 
 IF_IT_STAYS = "If this stays, restart the Player. See Player"
@@ -222,7 +222,7 @@ IF_IT_STAYS = "If this stays, restart the Player. See Player"
      "It comes from Central. If this stays, see Central"),
     ("frame", "photo_cannot_be_drawn", "No picture{}: the Player could not draw the photo.", IF_IT_STAYS),
     ("frame", "waiting_to_start", "No picture{}: the Player is waiting for Central to start the photo.", None),
-    ("frame", "no_photo_for_it", "No picture{}: there is no photo for this Frame.", "Choose its photos in its Scene. See Kitchen"),
+    ("frame", "no_photo_for_it", "No picture{}: there is no photo for this Frame.", "Choose its photos in its Scene. See Frame Kitchen"),
     ("frame", "player_cannot_draw", "No picture{}: see Player.", None),
     ("player", "not_responding", "No picture{}: see Player.", None),
     ("port", None, "No picture{}, and nothing on the Node says why.", None),
@@ -233,7 +233,7 @@ def test_why_nothing_is_drawn_names_the_layer_that_says_why_since_when_and_what_
                          ("2026-10-12T14:25:00Z", " since Mon 12 Oct 14:25 UTC, by the Node's clock")):
         why = {"layer": layer, "reason": reason, "overdue": True, "since": since}
         _, _, says = port_says(port(no_picture=why))
-        assert says == ["Feeds Kitchen", *([line.format(words)] if line else []), *([then] if then else [])]
+        assert says == ["Feeds Frame Kitchen", *([line.format(words)] if line else []), *([then] if then else [])]
 
 
 def test_a_port_that_feeds_no_frame_says_so_once():

@@ -9,6 +9,7 @@ from integration.bus_servers import local
 from appliance.apps.bus import APPS_SLICE
 from appliance.display_host.bus import DISPLAY_SLICE
 from appliance.host.bus import HOST_SLICE
+from contracts.node_names import NODE_NAMES_KEY, FedFrameName, NodeNames, encode_node_names
 from contracts.node_output import (
     BEST_DETECTED,
     Darkness,
@@ -122,6 +123,12 @@ class Node:
         """The setup the Pi holds, and the press on its page that Central has not taken up."""
         for key, data in ((POWER_SETUP_KEY, encode_power_setup(setup)), (POWER_PRESS_KEY, encode_stated_press(press))):
             self.latest[state_address("display", key)] = Stored(data, NOW)
+        return self
+
+    def named(self, node: str, frame: str | None = None, output_id: str = "HDMI-A-1") -> Node:
+        """What Central says the Node, and the Frame on a port, are called."""
+        self.latest[desired_address("display", NODE_NAMES_KEY)] = Stored(encode_node_names(NodeNames(
+            node=node, frames=() if frame is None else (FedFrameName(output_id=output_id, name=frame),))), NOW)
         return self
 
     def read(self) -> StoredRead:

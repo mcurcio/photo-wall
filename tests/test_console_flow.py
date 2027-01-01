@@ -611,7 +611,7 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
 
     snapshot = {
         "readAt": 1_791_902_400,
-        "inventory": {"frames": [{"id": "f1", "name": "Kitchen"}, {"id": "f2", "name": "Hall"}, {"id": "f3", "name": None}]},
+        "inventory": {"frames": [{"id": "f1", "name": "Kitchen"}, {"id": "f2", "name": "Hall"}, {"id": "f3", "name": "Attic"}]},
         "planning": {"since": 1_791_900_000, "issues": [
             issue("no_photo_free", "f1"), issue("no_photo_free", "f1", run="r2"),  # two showings, one trouble
             issue("no_eligible_candidates", "f2"), issue("authored_no_eligible_alternative", "f3"),
@@ -627,7 +627,7 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
     assert result.returncode == 0, result.stderr
     said = json.loads(result.stdout)
     assert said["evening"] == [
-        "Frame f3: none of its chosen photos fits it.",
+        "Attic: none of its chosen photos fits it.",
         "Hall: no photo fits it.",
         "Kitchen: every photo that fits is on another Frame.",
         "A photo of holidays could not be prepared.",

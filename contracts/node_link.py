@@ -291,8 +291,8 @@ NODE_NAME_CHARACTERS: Final = 6
 
 def node_name(serial: str) -> str:
     """A Node by its serial alone: "Node " and the last NODE_NAME_CHARACTERS characters of it ("Node 28d0c1").
-    Its own page and Home Assistant call it that; Central calls it by the name a person gave it or by its
-    Frames first (central/fleet/node_names.py). ValueError("node_link_serial")."""
+    Only Central's naming rule says it, for a Node nobody named that feeds no Frame (central/fleet/node_names.py);
+    everything else shows the name Central serves (decision 0064). ValueError("node_link_serial")."""
     if type(serial) is not str or not _SERIAL.fullmatch(serial):
         raise ValueError("node_link_serial")
     return "Node " + serial[-NODE_NAME_CHARACTERS:]

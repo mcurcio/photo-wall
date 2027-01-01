@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { apiWrite } from "./apiWrite.js";
 import { useHandOffTo } from "./flow/useHandOff.js";
+import { nodeSaid } from "./domain/fed-frame.ts";
 import { scenesUsingSource } from "./domain/photo-fit.ts";
 import { FitBoardFor } from "./domain/photo-fit-board.tsx";
 import { SourceCard } from "./domain/source-card.tsx";
@@ -126,7 +127,7 @@ export function SourcesRegion({ snapshot, route, navigate, markDraft, handOffs }
             minus what you leave out. Photo Wall never uploads, edits or deletes anything there.
           </p>
           {saved !== null && <p className="flow__status-line" role="status">{saved}</p>}
-          <SourceList sources={sources} nameOf={(deviceId) => nodeName(snapshot, null, deviceId)} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
+          <SourceList sources={sources} nameOf={(deviceId) => nodeSaid(nodeName(snapshot, null, deviceId))} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
           </HeadingLevel>
         </>
       )}

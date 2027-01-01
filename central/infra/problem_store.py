@@ -21,6 +21,8 @@ from uuid import UUID, uuid4
 from central.actor import Actor
 from central.db import Database, DatabaseTransactionClock, TransactionClock
 from central.fleet.fleet_look import fleet_look_in
+from central.fleet.node_names import node_names_in
+from central.fleet.problem_words import title_now
 from central.fleet.problems_seen import FrameSeen, problems_seen
 from central.frame_status.model import ProblemCode, Row, StatusWord
 from central.infra.batched_retention import Begin, drain
@@ -99,6 +101,7 @@ class PgProblems:
                 self._end_in(conn, ending, now)
             for finding in changes.begin:
                 _begin_in(conn, finding, now)
+            _reworded_in(conn, look.wrong.values(), now)
             _away_in(conn, changes.away, now, now)
             _away_in(conn, changes.seen, None, now)
             for problem_id, finding in changes.tell:
@@ -127,20 +130,24 @@ class PgProblems:
         _give_up_in(conn, "problem_id=%(id)s", {"id": ending.id}, "over-first", now)
         for told in heard if ending.say else ():
             _queue_in(conn, ending.id, told["channel_id"], Message(
-                "over", f"Over: {row['title']}", "It is no longer so.", self._link(_key(row))), now)
+                "over", _over(_titles_in(conn)(row)), "It is no longer so.", self._link(_key(row))), now)
 
     def due(self) -> Sequence[Due]:
+        """What is sent next, in the words and by the names of now: it may have waited through a rename."""
         with self._db.transaction() as conn:
             now = self._times.now_in(conn)
             rows = conn.execute(
                 "UPDATE problem_messages m SET attempts=attempts+1, may_have_arrived=TRUE, changed_at=%(now)s, changed_by=%(by)s "
-                "FROM notification_channels c WHERE c.id = m.channel_id AND m.id IN ("
+                "FROM notification_channels c, problems p WHERE c.id = m.channel_id AND p.id = m.problem_id AND m.id IN ("
                 "SELECT DISTINCT ON (channel_id) id FROM problem_messages WHERE next_try_at <= %(now)s "
                 "ORDER BY channel_id, created_at, id) "
-                "RETURNING m.id, m.channel_id, m.kind AS message_kind, m.title, m.text, m.link, c.kind, c.address",
+                "RETURNING m.id, m.channel_id, m.kind AS message_kind, m.text AS message_text, m.link, c.kind, c.address, "
+                "p.layer, p.subject, p.code, p.title, p.text",
                 {"now": now, "by": _BY}).fetchall()
-        return [Due(row["id"], row["channel_id"], row["kind"], row["address"],
-                    Message(row["message_kind"], row["title"], row["text"], row["link"])) for row in rows]
+            title_of = _titles_in(conn) if rows else str
+        return [Due(row["id"], row["channel_id"], row["kind"], row["address"], (
+                    Message("over", _over(title_of(row)), row["message_text"], row["link"]) if row["message_kind"] == "over"
+                    else Message("began", title_of(row), row["text"], row["link"]))) for row in rows]
 
     def tried(self, due: Due, sent: Sent) -> None:
         with self._db.transaction() as conn:
@@ -280,6 +287,34 @@ def _begin_in(conn: Any, finding: Finding, now: float) -> None:
                   "title": finding.title, "text": finding.text, "now": now, "by": _BY})
 
 
+def _over(title: str) -> str:
+    return f"Over: {title}"
+
+
+def _reworded_in(conn: Any, findings: Iterable[Finding], now: float) -> None:
+    """Keep the words of an open problem as they are now: it may name something renamed since."""
+    rows = [(each.key.layer.value, each.key.subject, each.key.part, each.key.code, each.title, each.text) for each in findings]
+    if rows:
+        conn.execute(
+            "UPDATE problems p SET title=n.title, text=n.text, changed_at=%s, changed_by=%s "
+            "FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[]) AS n(layer, subject, part, code, title, text) "
+            "WHERE p.ended_at IS NULL AND (p.layer, p.subject, p.part, p.code) = (n.layer, n.subject, n.part, n.code) "
+            "AND (p.title, p.text) IS DISTINCT FROM (n.title, n.text)", (now, _BY, *(list(column) for column in zip(*rows, strict=True))))
+
+
+def _titles_in(conn: Any) -> Callable[[Any], str]:
+    """A kept problem's title (a row with its key and `title`) by the names of now: a rename reaches what ended
+    before it. One whose Node or Frame is gone keeps its words."""
+    frames = {row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM frames").fetchall()}
+    nodes = {device_id: name.called for device_id, name in node_names_in(conn).items()}
+
+    def title(row: Any) -> str:
+        name = (frames if row["layer"] == ProblemLayer.FRAME else nodes).get(row["subject"])
+        kept: str = row["title"]
+        return kept if name is None else title_now(kept, row["layer"], row["code"], name, frames.values())
+    return title
+
+
 def _away_in(conn: Any, ids: Iterable[UUID], since: float | None, now: float) -> None:
     ids = list(ids)
     if ids:
@@ -322,7 +357,8 @@ def open_problems_in(conn: Any) -> tuple[dict[str, int], int]:
 def _view_in(conn: Any) -> NotificationsView:
     channels = conn.execute("SELECT id, kind, name, address, enabled, last_tried_at, last_outcome FROM notification_channels "
                             "ORDER BY created_at, id").fetchall()
-    columns = "id, layer, subject, part, title, text, began_at, ended_at, told_at, away_since"
+    title_of = _titles_in(conn)
+    columns = "id, layer, subject, part, code, title, text, began_at, ended_at, told_at, away_since"
     problems = [*conn.execute(f"SELECT {columns} FROM problems WHERE ended_at IS NULL ORDER BY began_at DESC, id").fetchall(),
                 *conn.execute(f"SELECT {columns} FROM problems WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id LIMIT %s",
                               (PROBLEMS_SHOWN,)).fetchall()]
@@ -332,7 +368,7 @@ def _view_in(conn: Any) -> NotificationsView:
                                    enabled=row["enabled"], last_tried_at=row["last_tried_at"], last_outcome=row["last_outcome"])
                        for row in channels),
         problems=tuple(ProblemView(id=row["id"], layer=ProblemLayer(row["layer"]), subject=row["subject"], part=row["part"],
-                                   title=row["title"], text=row["text"], began_at=row["began_at"], ended_at=row["ended_at"],
+                                   title=title_of(row), text=row["text"], began_at=row["began_at"], ended_at=row["ended_at"],
                                    told_at=row["told_at"], clear=row["ended_at"] is None and row["away_since"] is not None)
                        for row in problems))
 

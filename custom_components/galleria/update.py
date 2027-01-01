@@ -14,7 +14,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .contract import node_name
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .door import DoorUnavailable
 from .entity import PiEntity, add_as_listed
@@ -80,6 +79,6 @@ class NodeUpdate(PiEntity, UpdateEntity):
         except DoorUnavailable as error:
             raise HomeAssistantError(f"Central did not answer the install: {error}") from error
         if answer["kind"] == "refused":
-            raise HomeAssistantError(f"Central refused to install {latest} on {node_name(self.serial)}: "
+            raise HomeAssistantError(f"Central refused to install {latest} on {self.coordinator.called}: "
                                      f"{answer['refusal']}")
         await self.runtime.central.async_request_refresh()

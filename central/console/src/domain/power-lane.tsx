@@ -8,6 +8,7 @@ import { Disclosure } from "../ui/disclosure";
 import { Field } from "../ui/field";
 import { SegmentedControl } from "../ui/segmented-control";
 import { Inline } from "../ui/stack";
+import { UNKNOWN_FRAME } from "./fed-frame";
 
 type Power = "on" | "off";
 type Because = "night-off" | "hold" | "test" | "on-underneath";
@@ -109,7 +110,7 @@ export function powerLanes(week: Week, names: Readonly<Record<string, string>>):
   const every = groups.size === 1;
   return [...groups.values()].map((frameIds) => {
     const label = every ? "Power · All Frames"
-      : `Power · ${frameIds.map((frameId) => names[frameId] ?? frameId).join(", ")}`;
+      : `Power · ${frameIds.map((frameId) => names[frameId] ?? UNKNOWN_FRAME).join(", ")}`;
     return {
       key: `power:${frameIds.join(",")}`,
       label,
@@ -270,7 +271,7 @@ export function HoldBanner({ holds, names, now, busy, onResume }: HoldBannerProp
     <OverrideBanner kind="power-hold" label="Holds" title={title}>
       {holds.map((hold) => {
         const row = powerWords("holdRow", { who: holdWords(hold.power, hold.source), until: holdUntilWords(hold, now),
-          frames: hold.frame_ids.map((frameId) => names[frameId] ?? frameId).join(", ") });
+          frames: hold.frame_ids.map((frameId) => names[frameId] ?? UNKNOWN_FRAME).join(", ") });
         return (
           <Inline key={`${hold.hold_id}:${hold.until_at ?? "resume"}`} label={row}>
             <Note>{row}</Note>
