@@ -9,6 +9,8 @@
 
 ## The owner's words
 
+The current list, with each one's check, is [setup requirements](../setup-requirements.md); it wins over this table.
+
 | Words | Source | Kind | Taken as |
 |---|---|---|---|
 | "there should be a simple way for some to calibrate by eye and get 90+% of the quality goals" | owner, 2026-12-29 | guidance | one guided setup, no number typed |

@@ -7,6 +7,8 @@
 
 ## The owner's words
 
+The current list, with each one's check, is [setup requirements](../setup-requirements.md); it wins over this table.
+
 | Words (2027-01-01, guidance) | Taken as |
 |---|---|
 | "look at the Disney wow calibration dvd for prior art. It provided a set of tools that could be chosen at random at any time." | every part is a tool that opens at any time |
@@ -38,6 +40,8 @@ How each tool stands is worked out from the matches kept (`facts.py`), never fro
 - **The glass** is taken as shiny when a lamp is seen in it ("Look from your seat"), no longer when blacks glow: that is the TV's own light, which Brightness lowers.
 
 ### 3. Brightness replaces "its light fully up" and "Deeper evenings"
+
+**Known fault (2027-01-01):** this tool draws its picture in the lamps' color, dimmed by Photo Wall. That breaks the requirement that a display's own settings are set with no software adjustment in the picture ([D2](../setup-requirements.md#the-display)), and this record did not say so. It is being replaced.
 
 The screen round the card is drawn at the paper's share of full in the lamps' colour, and the person lowers the TV's own control until the two match, then the phone does the fine part. A new display state opens, tied to the one before by that match. With no lamp left that was matched before, the match starts over as an ordinary evening's. Photo Wall's own contrast, gamma and colour temperature go back to neutral once the match is kept, not before.
 
