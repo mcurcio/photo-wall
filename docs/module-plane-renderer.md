@@ -195,7 +195,7 @@ the test Pi has no second screen (owner, Q6, 2026-10-18).
 
 `PlaneRenderer.capacity` judges each composition at its busiest moment (`player/look.py`
 `moments`: every set of seen layers it will take, so a fade starting between planning ticks is
-counted) with `fits`. Who gives up a layer is the executor's (`player/visibility.py` `shed`,
+counted) with `fits`, and keeps its last yes until something it was judged by changes. Who gives up a layer is the executor's (`player/visibility.py` `shed`,
 readiness failure `capacity`), never the renderer's: `present` refuses over the budget and commits
 nothing. The bench stands in for the executor with the same loop (`scripts/render_bench/timeline.py`
 `shed_overload`). With one Frame per screen (owner, Q4) and at most two photos at once per Run

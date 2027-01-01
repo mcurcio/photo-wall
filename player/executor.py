@@ -219,6 +219,7 @@ class Executor:
         self._lock = RLock()
         self._cache_work = RLock()
         self._config: PlayerConfiguration | None = None
+        self._bindings: dict[str, OutputBinding] = {}       # `_config`'s, by Output
         self._plan: Plan | None = None
         self._assignments: dict[str, _Assignment] = {}
         self._inactive: dict[str, _Assignment] = {}
@@ -299,9 +300,7 @@ class Executor:
         return f"pwexec:{self.player_id}:{0 if is_own(assignment_id) else self._last_epoch}:{assignment_id}"
 
     def _binding(self, output_id: str) -> OutputBinding | None:
-        if self._config:
-            return next((b for b in self._config.bindings if b.output_id == output_id), None)
-        return None
+        return self._bindings.get(output_id)
 
     def _current_authority(self, assignment: _Assignment) -> bool:
         return self._bound(assignment.layer)
@@ -378,6 +377,7 @@ class Executor:
         with self._lock:
             old_bindings = {b.output_id: b for b in self._config.bindings} if self._config else {}
             self._config = configuration
+            self._bindings = {binding.output_id: binding for binding in configuration.bindings}
             for binding in configuration.bindings:
                 self._frame_generations[binding.frame_id] = binding.generation
             for key, assignment in list(self._assignments.items()):
@@ -850,8 +850,8 @@ class Executor:
         return tuple(assignment.granted_layer or assignment.layer for key, assignment in self._assignments.items()
                      if assignment.layer.output_id == output_id and key not in drawing
                      and key not in self._superseded and assignment.failure is None
-                     and self._current_authority(assignment) and now < assignment.layer.end
-                     and assignment.secured
+                     and assignment.secured and now < assignment.layer.end
+                     and self._current_authority(assignment)
                      and (not assignment.layer.awaits_grant or assignment.granted_layer is not None))
 
     def _shown(self, binding: OutputBinding) -> Hashable | None:
@@ -871,9 +871,9 @@ class Executor:
         return max(layer.start, self._plan.valid_from), min(layer.end, self._plan.valid_until)
 
     def _imminent(self, now: float) -> list[_Assignment]:
-        return [a for a in self._assignments.values() if self._current_authority(a)
-                and now < (window := self._window(a))[1]
-                and window[0] <= now + self.prepare_lead]
+        # The window first: most of a plan is not imminent, and it is the cheaper to ask.
+        return [a for a in self._assignments.values() if now < (window := self._window(a))[1]
+                and window[0] <= now + self.prepare_lead and self._current_authority(a)]
 
     def _continue(self, now: float) -> None:
         """Decision 0032: the held plan's continuation slots over [now, now + prepare lead), each
@@ -1979,7 +1979,8 @@ class Executor:
         the hand-over is over it leaves the composition and its picture is released with it."""
         previous = self._current.get(incoming.binding.output_id)
         if (previous is None or previous.fallback
-                or _binding_identity(previous.binding) != _binding_identity(incoming.binding)):
+                or _binding_identity(previous.binding) != _binding_identity(incoming.binding)
+                or self._superseded.isdisjoint(local.layer.assignment_id for local in previous.layers)):
             return incoming
         # Only what the held composition still shows at `now` (a layer faded out, or covered, is gone).
         kept = tuple(LocalLayer(local.layer, local.path, local.layer.position(now), local.alpha)

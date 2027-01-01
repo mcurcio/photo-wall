@@ -34,6 +34,7 @@ from player import geometry as geometry_module
 from player import plane_renderer as plane_renderer_module
 from player.calibration_target import target_modules
 from player.calibration_trial import AppliedTrial
+from player.controller_budget import PI5, ControllerBudget
 from player.decode import StillPicture, StillRegion
 from player.geometry import BoardDraw, encode_srgb
 from player.gpu import LINEAR, NV12, XR24, DmabufFrame, Target
@@ -370,7 +371,7 @@ class FakeVideo:
 
 
 class Rig:
-    def __init__(self, clock=None, *, ports: bool = False, **screens) -> None:
+    def __init__(self, clock=None, *, ports: bool = False, budget: ControllerBudget = PI5, **screens) -> None:
         self.clock = clock or Clock()
         self.screens = Ports(self.clock) if ports else FakeScreens(self.clock, **screens)
         self.log: list[str] = []
@@ -385,7 +386,7 @@ class Rig:
         self.refusing: set[str] = set()         # the stills whose decode cannot be started
         self.luts = NoLuts()
         self.renderer = PlaneRenderer(self.screens, self.device, self.fitter, self.patterns, self.luts,
-                                      stills=self._still, videos=self._video, clock=self.clock)
+                                      stills=self._still, videos=self._video, budget=budget, clock=self.clock)
 
     def _still(self, path, region):
         self.stills.append(path)
@@ -2359,6 +2360,63 @@ def test_a_video_whose_next_frame_cannot_be_drawn_fails_its_settled_screen():
     decode.push(2)
     rig.renderer.finish()
     assert rig.present(clip).status == "failed"
+
+
+def _asks(change: str):
+    """Two asks of `capacity` the second of which does not fit, `change` being all that differs: for
+    each the composition, and what the screens and the clock are by then. The budget is one picture
+    never enlarged, unless the first says otherwise."""
+    now = Clock()()
+
+    def made(key, kind="image/jpeg", size=(7680, 4320), **fields):
+        local = photo(key, **{"start": now - 50, "end": now + 50} | fields)
+        return replace(local, layer=local.layer.model_copy(update={"variant": local.layer.variant.model_copy(
+            update={"media_type": kind, "width": size[0], "height": size[1]})}))
+
+    def glass(key, **fields):
+        """A see-through picture: what lies beneath it is seen too."""
+        return made(key, "image/png", priority=3, **fields)
+
+    def timed(*layers, **fields):
+        return OutputComposition(framed(), layers, False, fields.pop("timebase", 0.0), **fields)
+
+    full, over, small = made("full"), made("over", priority=2), made("small", size=(1920, 1080))
+    fading = made("over", end=now + 5, fade_out=.5, priority=2)
+    twin = fading.layer.model_copy(update={"assignment_id": "twin", "start": now + 5, "end": now + 20})
+    entering = made("in", start=now + 5, fade_in=.5, priority=2)
+    # Each fade's middle shows two pictures, and the time both fades share shows three.
+    crossing = timed(full, made("one", start=now + 5, fade_in=2, priority=2), made("two", start=now + 6.5, fade_in=1.5,
+                                                                                  priority=3))
+    came_in = (full, made("came", start=now - 5, fade_in=.5, priority=2))
+    return {
+        "two fades meet": ((crossing, {"pictures": 2}), (crossing, {"wait": 6.75})),
+        "the show clock steps back": ((timed(*came_in), {}), (timed(*came_in, timebase=-4.75), {})),
+        "what was shown": ((timed(full, entering, shown=drawn_identity(entering.layer)), {}), (timed(full, entering), {})),
+        "what follows": ((timed(full, fading, following=(twin,)), {}), (timed(full, fading), {})),
+        "a layer": ((timed(full), {}), (timed(full, glass("more")), {})),
+        "a strength": ((OutputComposition(framed(), (full, over)), {}),
+                       (OutputComposition(framed(), (full, replace(over, alpha=.5))), {})),
+        "over time": ((OutputComposition(framed(), (full, over)), {}), (timed(full, fading), {})),
+        "the screen": ((timed(small), {"screen_now": Screen(OUTPUT, (1280, 720), 0)}), (timed(small), {})),
+        "a trial": ((timed(small), {"trial_now": trial(centred(.3))}), (timed(small), {})),
+        "a test pattern": ((timed(small), {"operations": replace(
+            neutral_operations(OUTPUT, 3, DisplayLight(200, .01)), test_pattern=TestPattern.WHITE)}), (timed(small), {})),
+    }[change]
+
+
+@pytest.mark.parametrize("change", ["two fades meet", "the show clock steps back", "what was shown", "what follows", "a layer",
+                                    "a strength", "over time", "the screen", "a trial", "a test pattern"])
+def test_a_composition_known_to_fit_is_judged_again_once_anything_it_was_judged_by_changes(change):
+    """`capacity` keeps its last yes (module rule, The budget at a composition's busiest), and answers as
+    a renderer asked for the first time does. Mutation probe: leave one thing out of `_Fitted.fits` ->
+    its case answers yes."""
+    asks = _asks(change)
+    rig = Rig(budget=ControllerBudget(planes=1 + asks[0][1].get("pictures", 1), line_pixels=10**6, enlarged=0))
+    for (composition, facts), fits in zip(asks, (True, False), strict=True):
+        rig.screens.screen_now = facts.get("screen_now", Screen(OUTPUT, SIZE, 0))
+        rig.screens.trial_now, rig.screens.operations = facts.get("trial_now"), facts.get("operations")
+        rig.clock.now += facts.get("wait", 0)
+        assert [rig.renderer.capacity((composition,)).available for _ in range(2)] == [fits, fits]
 
 
 @pytest.mark.parametrize("seed", range(24))
