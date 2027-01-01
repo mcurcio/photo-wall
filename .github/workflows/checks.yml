@@ -50,7 +50,7 @@ jobs:
   # was cut at 4 minutes: #183, #184, #212); `checks` succeeds only when all five do.
   unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
