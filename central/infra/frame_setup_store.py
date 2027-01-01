@@ -1,5 +1,5 @@
-"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migration 144): the one writer of
-`setup_matches`, `frame_setup_sittings`, `frame_holds` and `lamp_dimming`.
+"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migrations 144, 176): the one writer of
+`setup_matches`, `frame_setup_sittings`, `frame_holds`, `frame_setup_choices` and `lamp_dimming`.
 
 `central/frame_setup/` decides everything: this module reads the house as the flow sees it
 (`house_in`), runs the step, and applies what it says in one transaction:

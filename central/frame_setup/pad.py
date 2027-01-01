@@ -20,6 +20,7 @@ GREY_FIRST_STEP: Final = 0.20           # a square inside its pattern: closer fr
 GREY_LAST_STEP: Final = 0.025
 TURNS_TO_END: Final = 2
 ROUGH_PRESSES: Final = 17
+ANEW_STEP: Final = 0.20                 # what it looks like changed a little: back to the card in a few presses
 
 
 class Closeness(StrEnum):
@@ -92,6 +93,11 @@ def pressed(pad: Pad, *, brighter: bool) -> Pad:
                                   "presses": presses})
 
 
+def anew(pad: Pad) -> Pad:
+    """The card's light changed under it: it closes in again from where it stands, and no turn made before counts."""
+    return pad if pad.done else pad.model_copy(update={"step": max(pad.step, ANEW_STEP), "direction": 0, "turns": (), "presses": 0})
+
+
 def enough(pad: Pad) -> Pad:
     """"Close enough": kept where it is, rough unless it had nearly closed in."""
     return pad if pad.done else pad.model_copy(update={
@@ -103,4 +109,4 @@ def gone(pad: Pad) -> Pad:
     return pad if pad.done else pad.model_copy(update={"kept": pad.value, "closeness": Closeness.CLOSE})
 
 
-__all__ = ["Closeness", "Pad", "enough", "gone", "opened", "opened_grey", "pressed"]
+__all__ = ["Closeness", "Pad", "anew", "enough", "gone", "opened", "opened_grey", "pressed"]

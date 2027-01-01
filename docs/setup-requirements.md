@@ -54,6 +54,7 @@ His words are the requirements. Part 2 is how we tell they are met: a **proposed
 | P6 | Of a setup that ended early: "It didn't even ask me to adjust anything" (2027-01-01) | Guidance | No answer ends the setup before something could be adjusted, and no question is asked more than twice. Test: every answer at every step. |
 | P7 | "It provided a set of tools that could be chosen at random at any time" (2027-01-01, of a calibration disc) | Guidance | Every tool opens by itself. |
 | P8 | Of fetching the setup's words from a code host: "a new self-update mechanism that I don't like" (2027-01-01) | Guidance | Changes come only with a release. |
+| P9 | Of a match that starts again when a lamp changes: "does [it] report that it restarted and why? That could get very annoying, and it would be desirable for a user to have the option to disable this auto restart and "don't care" about the changes" (2027-01-01) | Guidance | The step says which lamp changed and how, where it is seen, and stays until the new match is made. One press goes back to where the match was and stops the restarts on this Frame; the list of tools undoes that. A match that carried on still ends by the light it is kept under (S1), or is kept as a rough one; what it costs stands beside the button. |
 
 ## 2. What a good result is
 

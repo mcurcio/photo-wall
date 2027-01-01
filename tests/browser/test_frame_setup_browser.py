@@ -227,6 +227,7 @@ def test_a_match_that_started_again_says_why_and_can_carry_on(page, registry):
     def say(level):
         _off_thread(lights.record_light_state, SOFA, LightStated(state=Dimmer(on=True, brightness=level), colour=None))
     say(.8)
+    page.set_viewport_size(PHONE)
     _seen(registry)
     with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
         setup = _start(page, origin)
@@ -241,11 +242,19 @@ def test_a_match_that_started_again_says_why_and_can_carry_on(page, registry):
         # As if the tool was opened a minute ago: a lamp that changes sooner holds the buttons until 30 s have gone.
         _rows(registry, "UPDATE frame_setup_sittings SET lamps_at = lamps_at - 60 RETURNING 1")
         say(.3)
+        brighter.scroll_into_view_if_needed()
         brighter.click()
+        # Pressed with the eyes on the wall: the word comes into view by itself, and a press more does not take it away.
+        way_back = step.get_by_role("button", name="Carry on where I was", exact=True)
+        expect(way_back).to_be_in_viewport()
+        expect(step.get_by_role("heading", name=WORDS[StepId.ROOM].title, exact=True)).to_be_in_viewport()
+        brighter.click()
+        expect(brighter).to_be_enabled()
+        expect(way_back).to_be_visible()
         expect(step).to_contain_text("Sofa lamp went from 80 % to 30 % while you matched, so this match started again")
-        step.get_by_role("button", name="Carry on where I was", exact=True).click()
+        way_back.click()
         expect(step).not_to_contain_text("started again")
-        expect(step.get_by_role("button", name="Carry on where I was", exact=True)).to_have_count(0)
+        expect(way_back).to_have_count(0)
         _answer(page, StepId.ROOM, "close-enough")
         _answer(page, StepId.COLOUR, "same")
         setup.get_by_role("button", name="If a light changes during a match: carry on", exact=True).click()

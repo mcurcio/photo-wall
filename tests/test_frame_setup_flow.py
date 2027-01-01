@@ -24,6 +24,7 @@ from central.frame_setup.model import (
     Screen,
     StateSeen,
 )
+from central.frame_setup.pad import Closeness
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import ENDINGS, FIRST_EVENING, STEPS, TOOLS, Ask, ToolId
 from central.frame_setup.views import step_view
@@ -796,7 +797,8 @@ def test_a_lamp_that_changes_during_a_match_begins_it_again_and_only_the_new_lig
     lamp = next(key for key, one in world.lamps.items() if one.level > 0)
     person = Switching(world, {lamp: 0.0})
     assert run(world, tool, person).ended == "done"
-    assert person.hints.count("light-changed") == 1
+    told = [hint == "light-changed" for hint in person.hints]
+    assert sum(now and not before for before, now in zip([False, *told], told, strict=False)) == 1 and not told[-1]
     kept = [match.seen for match in world.matches if match.kind is Kind.ROOM]
     assert len(kept) == 1 and lamp not in {lit.light for lit in kept[0].lights}
 
@@ -816,9 +818,11 @@ def test_a_lamp_that_changes_at_any_question_of_a_daylight_match_begins_it_again
         Ask.PAD, 1, "light-changed", (flow.LampMoved(light=lamp, how="off", was=1.0, now=0.0),))
     back = flow.answered(again.sitting, Answer(choice="carry-on"), world.house())
     assert back.light_changes == "carry-on" and not back.keep
-    assert back.sitting == outcome.sitting.model_copy(update={"under": None}), "where it was, the card and all its answers"
+    assert back.sitting == outcome.sitting, "where it was, the card and all its answers"
     kept = flow.answered(back.sitting, Answer(choice=words[ask]), replace(world.house(), light_changes="carry-on"))
     assert kept.sitting is None or kept.sitting.hint != "light-changed"
+    if kept.sitting is not None and kept.sitting.under is not None:
+        assert kept.sitting.closeness is Closeness.ROUGH, "settled in the light before"
 
 
 def test_where_light_changes_are_ignored_no_lamp_begins_a_match_again():
@@ -832,7 +836,33 @@ def test_where_light_changes_are_ignored_no_lamp_begins_a_match_again():
     assert {lit.light: lit.level for lit in kept.lights}[lamp] == .5
 
 
-def test_the_way_back_is_gone_with_the_next_answer():
+@pytest.mark.parametrize("choice", ["carry-on", "start-again"])
+@pytest.mark.parametrize(("was", "now"), [(1.0, .7), (1.0, .5), (1.0, .3), (.3, 1.0)])
+def test_a_match_that_carried_on_is_as_bright_as_the_card_in_the_new_light(choice, was, now):
+    """The lamp changes when the pad has nearly closed in. Mutation probe: keep the old turns in pad.py `anew` -> the
+    brightness of the old light is kept."""
+    def made(change):
+        world = _true_room()
+        world.light_changes = choice
+        lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+        world.lamps[lamp].level = was if change else now
+        person = Person(world)
+        at = run(world, ToolId.ROOM, person, until=lambda sitting: sitting.pad is not None and bool(sitting.pad.turns)).sitting
+        if change:
+            world.lamps[lamp].level = person.levels[lamp] = now
+            if choice == "start-again":                         # the button in the step
+                at = flow.answered(at, person.answer(at), world.house()).sitting
+                at = flow.answered(at, Answer(choice="carry-on"), world.house()).sitting
+                world.light_changes = "carry-on"
+        for _ in range(60):
+            if at.ask is not Ask.PAD:
+                return at.pad.kept
+            at = flow.answered(at, person.answer(at), world.house()).sitting
+        raise AssertionError("never ends")
+    assert made(True) == pytest.approx(made(False), rel=.08)
+
+
+def test_the_way_back_is_gone_once_the_new_match_is_made():
     world = _true_room()
     lamp = next(key for key, one in world.lamps.items() if one.level > 0)
     at = run(world, ToolId.ROOM, until=lambda sitting: sitting.ask is Ask.PAD).sitting
@@ -843,7 +873,12 @@ def test_the_way_back_is_gone_with_the_next_answer():
     again = flow.answered(at, Answer(choice="dimmer"), world.house()).sitting
     assert again.before is not None and again.before.pad == at.pad
     pressed = flow.answered(again, Answer(choice="dimmer"), world.house()).sitting
-    assert pressed.before is None and pressed.hint is None
+    assert (pressed.before, pressed.hint) == (again.before, "light-changed"), "a pad is pressed without looking"
+    world.lamps[lamp].level = .2
+    twice = flow.answered(pressed, Answer(choice="dimmer"), world.house()).sitting
+    assert twice.before == again.before, "the match that had got somewhere, not the one just begun"
+    over = flow.answered(twice, Answer(choice="close-enough"), world.house()).sitting
+    assert over.before is None and over.hint is None
 
 
 def test_the_step_says_what_each_lamp_did():

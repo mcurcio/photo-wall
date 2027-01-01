@@ -127,9 +127,11 @@ export const LIGHT_CHANGES = {
   label: "If a light changes during a match",
   ways: { "start-again": "Start the match again", "carry-on": "Carry on" },
   help: "Starting again keeps the match true to one light. Carrying on never interrupts you, but a match made while a "
-    + "light changed can come out wrong: start it again yourself if the card no longer fits.",
+    + "light changed may come out too bright or too dim: start it again yourself if the card no longer fits.",
   carryOn: "Carry on where I was",
-  carryOnMeans: "From then on, a light that changes never starts a match again. You can turn that back on in the list of tools.",
+  carryOnMeans: "From now on, a light that changes won't start a match again on this Frame. The match may come out too bright or too dim: "
+    + "start it again yourself if the card no longer fits. To undo this, open “If a light changes during a match” at the end "
+    + "of the list of tools.",
 } as const;
 
 export type OffKind = "too-bright" | "too-dim" | "too-warm" | "too-cool";

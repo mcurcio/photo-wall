@@ -124,8 +124,8 @@ def test_central_runs_on_128s_tables_those_added_since_and_procrastinates(regist
     142 dropped, the two of 131, the one of 132, the three of 141, the five of 143, the four of
     144, the three of 150, the one of 170, the one of 171, and Procrastinate's four: 64."""
     added, gone = frozenset().union(*SINCE.values()), frozenset().union(*GONE.values())
-    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 20
+    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 21
     assert gone <= CENTRAL and len(gone) == 1
     with registry.db.transaction() as conn:
         tables = _tables(conn)
-    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 64
+    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 65
