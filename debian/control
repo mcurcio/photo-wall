@@ -35,7 +35,9 @@ Build-Depends: debhelper-compat (= 13),
  gstreamer1.0-plugins-bad,
  libgl1-mesa-dri,
  libegl1,
- initramfs-tools
+ initramfs-tools,
+ libheif1,
+ libheif-plugin-libde265
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 Homepage: https://github.com/mcurcio/photo-wall

@@ -52,11 +52,11 @@ METRIC_FAMILIES: Final[tuple[MetricFamily, ...]] = (
         *(f"{flag}_{when}" for when in ("now", "occurred")
           for flag in ("under_voltage", "frequency_capped", "throttled", "soft_temperature_limit")),
         "memcg_present", "cma_total", "cma_free")),
-    MetricFamily("memory_peak:", 8),  # hostcore, base, logs, content, bus, app, preparation, display (Weston)
-    MetricFamily("oom_kill:", 6),  # base, logs, content, bus, app, preparation
+    MetricFamily("memory_peak:", 9),  # hostcore, base, logs, content, media, bus, app, preparation, display (Weston)
+    MetricFamily("oom_kill:", 7),  # base, logs, content, media, bus, app, preparation
     # Work done since the boot, in seconds, always rising: how fast one rises over any time is the share
     # of one core (or of the GPU) in use then, which a gauge read now and again cannot say.
-    MetricFamily("cpu_seconds:", 9),  # all (the whole machine), and memory_peak's eight
+    MetricFamily("cpu_seconds:", 10),  # all (the whole machine), and memory_peak's nine
     MetricFamily("gpu_seconds:", 8),  # each queue of the GPU, by the kernel's name for it
     MetricFamily("metrics_dropped", 1),  # reserved: appended by valid_metrics only
 )
