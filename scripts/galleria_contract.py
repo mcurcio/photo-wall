@@ -287,12 +287,39 @@ def _state_roots() -> dict[str, str]:
     return {key: model.__name__ for key, model in central_api.STATE_MODELS.items()}
 
 
+_UNORDERED: Final = frozenset({"required", "enum", "anyOf", "oneOf"})   # lists whose order says nothing
+_WORDING: Final = _NOTES - {"default"}                                  # a default is what a left-out field means
+
+
+def _meaning(schema: object, *, names: bool = False) -> object:
+    """`schema` as the digest reads it: no wording, each default kept, and each list whose order says
+    nothing in one order. `names`: the keys are field names, not keywords."""
+    if isinstance(schema, list):
+        return [_meaning(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, object] = {}
+    for key, value in schema.items():
+        if not names and key in _WORDING:
+            continue
+        if not names and key == "default":
+            out[key] = value
+            continue
+        read = _meaning(value, names=not names and key in ("properties", "patternProperties"))
+        if not names and key in _UNORDERED and isinstance(read, list):
+            read = sorted(read, key=lambda item: json.dumps(item, sort_keys=True))
+        out[key] = read
+    return out
+
+
 def contract_digest() -> str:
-    """The digest of everything the two sides say to each other: every constant, every schema and which
-    schema each of Central's state keys holds. The codecs' code and every note are left out, so rewording
-    or refactoring one is no new contract. contracts/home_assistant.py GALLERIA_CONTRACTS ends with it. Pure."""
+    """The digest of everything the two sides say to each other: every constant, every schema (by its
+    model's name, so a renamed model counts) and which schema each of Central's state keys holds. The
+    codecs' code, every wording and the order fields are declared in are left out, so changing one is no
+    new contract. contracts/home_assistant.py GALLERIA_CONTRACTS ends with it. Pure."""
     said = {"constants": {name: value for name, value in constants().items() if name != CONTRACT_NUMBER},
-            "schemas": _schemas(definitions()), "state_roots": _state_roots()}
+            "schemas": {name: _meaning(schema) for name, schema in definitions().items()},
+            "state_roots": _state_roots()}
     return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
 
 

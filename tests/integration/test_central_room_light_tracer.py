@@ -73,6 +73,7 @@ from central.room_light_routes import HOUSE_COLOUR_SENSORS, HOUSE_LIGHTS, HOUSE_
 from contracts.central_api import STATES_EPOCH_KEY
 from contracts.home_assistant import (
     GALLERIA_BIRTH_KEY,
+    GALLERIA_CONTRACT,
     GalleriaBirth,
     GalleriaConnection,
     HomeAssistantColourTemperature,
@@ -293,7 +294,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
 
             # E5: Galleria's birth on the hub reaches the Home Assistant page.
             await house.publish(GALLERIA_BIRTH_KEY, encode_galleria_birth(GalleriaBirth(
-                version="9.9.9", kinds=("light", "illuminance", "colour-temperature"),
+                version="9.9.9", contract=GALLERIA_CONTRACT, kinds=("light", "illuminance", "colour-temperature"),
                 connection=GalleriaConnection(server="NHUB", client=1))))
 
             async def galleria_heard():

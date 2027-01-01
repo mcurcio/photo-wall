@@ -65,7 +65,7 @@ GALLERIA_BIRTH_KEY: Final = "galleria"     # the bucket's one key that is not an
 # the new digest when tests/test_galleria_contract.py prints one; never replace a released entry, or two
 # different contracts share a number.
 GALLERIA_CONTRACTS: Final = (
-    "2c8eeec1989641b51cf2114bbeb2e6cc4d5525654847fe54b12baeb12e326198",
+    "2f765a628977326c130f88678fea36fec23d1717ae2b42c9f05563277dd7e229",
 )
 GALLERIA_CONTRACT: Final = len(GALLERIA_CONTRACTS)
 
