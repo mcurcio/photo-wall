@@ -199,7 +199,7 @@ class Presenting(Model):
     `crop_window` as player/planes.py draws it) and the Frame's shape it draws that window at (`aspect`,
     width over height). The Player's statement of what it presents, not of what the panel lights up.
     Level state: it changes only when another layer becomes the one presented. `own` (decision 0063): it is
-    of the Pi's own show, a photo Central does not know. Serialised only when true."""
+    of the Node's own queue, a photo Central does not know. Serialised only when true."""
     assignment_id: Identifier
     asset_id: Identifier
     since: Instant                              # show time (player/show_clock.py): Central's clock as the Player carries it

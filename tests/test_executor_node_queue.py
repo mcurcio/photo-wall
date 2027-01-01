@@ -1,5 +1,5 @@
-"""A Pi's own show (decision 0063), in the Player's executor: beneath everything of Central's, played from
-its queue, and no part of what Central is told."""
+"""A Node's own queues (decisions 0063 and 0067), in the Player's executor: beneath everything of Central's, played
+in their order, and no part of what Central is told."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ import pytest
 from test_executor import Rig, binding, layer, served
 from test_executor_resting import Wall, going_on, media, rests, top
 
-from contracts.models import DarkSpan, PlayerConfiguration
-from contracts.own_show import OwnPhoto, OwnQueue, OwnShows
+from contracts.models import DarkSpan, PhotoCrop, PlayerConfiguration
+from contracts.node_queue import FrameQueue, NodeQueues, ReadyItem
 from contracts.photo_crop import CENTRED
 from player.cache import Cache, CacheCapacityError
 from player.executor import Executor
-from player.own_show import is_own, next_photo
+from player.queue_turns import is_own, next_item
 from player.rendering import PrepareResult, RecordingRenderer
 from player.show_clock import ShowClock
 from player.visibility import visible_now
@@ -20,20 +20,25 @@ from player.visibility import visible_now
 NAMES = ("own1", "own2", "own3")
 
 
-def queue(*names: str, output: str = "hdmi1", seconds: float = 10, lead: float = 0) -> OwnQueue:
-    return OwnQueue(output_id=output, seconds=seconds, lead=lead, photos=tuple(
-        OwnPhoto(variant=media(name.encode()), crop=CENTRED) for name in names))
+def item(name: str, seconds: float = 10, **given) -> ReadyItem:
+    """An item with its photo's name for an id."""
+    return ReadyItem(**{"id": name, "variant": media(name.encode()), "crop": CENTRED, "seconds": seconds, **given})
 
 
-def shows(*queues: OwnQueue, bindings=None, player: str = "player1") -> OwnShows:
-    return OwnShows(player_id=player, bindings=(binding(),) if bindings is None else bindings, queues=queues)
+def queue(*names: str, output: str = "hdmi1", seconds: float = 10, lead: float = 0, up: str | None = None) -> FrameQueue:
+    return FrameQueue(output_id=output, lead=lead, up=None if up is None else item(up, seconds),
+                      items=tuple(item(name, seconds) for name in names))
+
+
+def queues(*each: FrameQueue, bindings=None, player: str = "player1") -> NodeQueues:
+    return NodeQueues(player_id=player, bindings=(binding(),) if bindings is None else bindings, queues=each)
 
 
 class OwnWall(Wall):
     known = (*Wall.known, *(name.encode() for name in NAMES))
 
-    def own(self, *queues: OwnQueue, hold=NAMES, **given) -> None:
-        self.executor.accept_own_shows(shows(*queues, **given))
+    def own(self, *each: FrameQueue, hold=NAMES, **given) -> None:
+        self.executor.accept_queues(queues(*each, **given))
         self.fetch(*hold)
 
     def fetch(self, *names: str) -> None:
@@ -49,7 +54,7 @@ def wall(tmp_path) -> OwnWall:
 
 
 def test_it_plays_where_central_has_nothing_in_order_and_round_again(wall):
-    """Mutation probe: begin again at the last photo in `next_photo`."""
+    """Mutation probe: begin again at the last photo in `next_item`."""
     wall.own(queue(*NAMES))
     assert wall.go(135) == ["own1", "own2", "own3", "own1"]
 
@@ -97,17 +102,15 @@ def test_a_picture_listed_no_more_or_with_a_shorter_turn_ends_once_the_next_is_r
     wall.own(queue(*NAMES, seconds=3600, lead=2))
     wall.go(103)
     wall.own(queue(*names, seconds=seconds, lead=2))
-    seen = wall.go(107)
-    assert seen == ["own1"], "never cut off before the next is prepared"
     seen = wall.go(111)
-    assert seen == ["own1", "own2"] and None not in seen
+    assert seen == ["own1", "own2"], "never cut off before the next is prepared"
 
 
 def test_with_the_show_taken_away_its_picture_goes_and_the_frame_keeps_nothing_of_it(wall):
     """Mutation probe: leave a Frame with no queue out of `_continue`."""
     wall.own(queue(*NAMES, seconds=3600))
     wall.go(103)
-    wall.executor.accept_own_shows(None)
+    wall.executor.accept_queues(None)
     assert wall.go(112)[-1] is None
     assert not [key for key in wall.executor._assignments if is_own(key)]
 
@@ -178,10 +181,82 @@ def test_its_photos_give_way_to_centrals_in_the_cache(tmp_path):
 
 def test_one_photo_is_never_up_on_two_frames():
     own = queue(*NAMES)
-    keys = [photo.variant.key for photo in own.photos]
-    second = own.photos[1].variant.asset_id
-    assert next_photo(own, keys[0], held=keys, elsewhere={second}) == own.photos[2]
-    assert next_photo(own, keys[0], held=keys[1:2], elsewhere={second}) is None
+    keys = [each.variant.key for each in own.items]
+    second = own.items[1].variant.asset_id
+    assert next_item(own, "own1", held=keys, elsewhere={second}) == own.items[2]
+    assert next_item(own, "own1", held=keys[1:2], elsewhere={second}) is None
+
+
+# What a queue may ask -----------------------------------------------------------------------------------
+
+
+def test_each_item_stays_for_its_own_time(wall):
+    wall.own(FrameQueue(output_id="hdmi1", items=(item("own1", 5), item("own2", 20), item("own3"))))
+    assert wall.go(104) == ["own1"]
+    assert wall.go(124) == ["own1", "own2"]
+    assert wall.go(127) == ["own2", "own3"]
+
+
+def test_the_same_photo_queued_twice_is_shown_twice(wall):
+    wall.own(FrameQueue(output_id="hdmi1", items=(item("own1"), item("again", variant=media(b"own1")), item("own2"))))
+    wall.go(112)
+    assert wall.executor._own_last["hdmi1"] in ("again", "own2")
+    assert wall.go(119) == ["own1"] and wall.go(125) == ["own1", "own2"]
+
+
+def test_what_is_put_first_comes_next(wall):
+    wall.own(queue("own1", "own2"))
+    wall.go(103)
+    wall.own(queue("own3", "own2", up="own1"))
+    assert wall.go(125) == ["own1", "own3", "own2"]
+
+
+@pytest.mark.parametrize("lead", [0, 2])
+def test_a_skip_is_seen_as_soon_as_the_next_can_be_drawn(wall, lead):
+    """Not a prepare lead later, and never through black. Mutation probe: leave `hastened` out of `_own_turns`."""
+    wall.own(queue(*NAMES, seconds=3600, lead=lead))
+    wall.go(103)
+    wall.own(queue("own2", "own3", seconds=3600, lead=lead))
+    seen = wall.go(104 + lead)
+    assert seen == ["own1", "own2"]
+    assert len(visible_now(wall.renderer.outputs["hdmi1"].layers)) == 1, "the fade is over"
+    wall.go(3600)
+    assert wall.go(3710)[-1] == "own3", "what follows comes as much sooner"
+
+
+def test_a_skip_waits_for_a_picture_that_is_still_being_decoded(wall):
+    """Mutation probe: bring the next forward whether or not it is prepared."""
+    wall.own(queue(*NAMES, seconds=3600))
+    wall.go(103)
+    prepare = wall.renderer.prepare
+    wall.renderer.prepare = lambda local, given: (
+        PrepareResult("pending") if local.layer.variant.sha256 == media(b"own2").sha256 and wall.executor._now() < 106
+        else prepare(local, given))
+    wall.own(queue("own2", "own3", seconds=3600))
+    assert wall.go(105.5) == ["own1"]
+    seen = wall.go(107)
+    assert seen == ["own1", "own2"]
+
+
+def test_another_queue_on_top_and_the_first_again_from_the_picture_it_was_showing(wall):
+    """Show now, and back to normal."""
+    wall.own(queue("own2", up="own1", seconds=3600))
+    assert wall.go(103) == ["own1"]
+    wall.own(queue("own3", seconds=3600))
+    assert wall.go(105) == ["own1", "own3"]
+    wall.own(queue("own2", up="own1", seconds=3600))
+    assert wall.go(107) == ["own3", "own1"]
+
+
+def test_an_item_cropped_anew_shows_so_from_its_next_turn(wall):
+    wall.own(queue(*NAMES))
+    wall.go(107)
+    moved_crop = PhotoCrop(offset=.1)
+    wall.own(FrameQueue(output_id="hdmi1", up=item("own1", crop=moved_crop), items=(item("own2", crop=moved_crop), item("own3"))))
+    assert wall.go(109) == ["own1"]
+    assert visible_now(wall.renderer.outputs["hdmi1"].layers)[-1].layer.crop == CENTRED
+    assert wall.go(115) == ["own1", "own2"]
+    assert visible_now(wall.renderer.outputs["hdmi1"].layers)[-1].layer.crop == moved_crop
 
 
 # With no Central since the Player started ---------------------------------------------------------------
@@ -231,7 +306,7 @@ def test_when_central_comes_the_picture_stays_until_centrals_own_is_drawn(tmp_pa
 
 def test_a_first_layer_of_centrals_that_waits_for_its_grant_covers_it_only_once_it_may_start(tmp_path):
     rig = Rig(tmp_path, bindings=(binding(),))
-    rig.executor.accept_own_shows(shows(queue("own1")))
+    rig.executor.accept_queues(queues(queue("own1")))
     [wanted] = rig.executor.own_wanted()
     rig.executor.acquire_own(wanted, [b"own1"], **served(b"own1"))
     rig.offer(layer(end=130))

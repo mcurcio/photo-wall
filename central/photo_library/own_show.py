@@ -15,8 +15,9 @@ from central.photo_library.model import ConnectionRef, ConnectionSecret, Library
 from central.wall_plan.fit import FitTarget
 from central.wall_plan.fit_settings import FitSettings
 from contracts.house_time import IanaZone
-from contracts.identifiers import Identifier
+from contracts.identifiers import Identifier, Instant
 from contracts.models import Model, OutputBinding, Positive
+from contracts.node_queue import Asker
 from contracts.wire_codec import encode
 from contracts.wire_model import decoded
 
@@ -46,6 +47,20 @@ class OwnLibrary(Model):
                                 bound_user=self.bound_user)
 
 
+class Scene(Model):
+    """What a Node picks by and how it shows what it picked: the Photo source, each photo's turn, and the
+    cross-fade into it."""
+    query: SourceQuery
+    seconds: Positive
+    lead: float = Field(default=0, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def coherent(self) -> Self:
+        if self.lead > self.seconds:
+            raise ValueError("a turn's cross-fade is no longer than the turn")
+        return self
+
+
 class OwnShowSetup(Model):
     """`never`: the household's Never show list, as the library's own ids. `seconds` and `lead`: each photo's
     turn and the cross-fade into it. `zone`: the house's, for a source's relative dates."""
@@ -66,9 +81,22 @@ class OwnShowSetup(Model):
             raise ValueError("a source is asked of its own library")
         if len({frame.binding.output_id for frame in self.frames}) != len(self.frames):
             raise ValueError("a Frame has an output of its own")
-        if self.lead > self.seconds:
-            raise ValueError("a turn's cross-fade is no longer than the turn")
+        self.scene()
         return self
+
+    def scene(self) -> Scene:
+        """The Scene this Node shows every day."""
+        return Scene(query=self.query, seconds=self.seconds, lead=self.lead)
+
+
+class ShowNow(Model):
+    """Show `scene` on `frames` at once, over what is on, until `until` (None: until asked to go back). A method of
+    the Node (contracts/node_queue.py SHOW_NOW_METHOD); it is read with the library the Node was set up with."""
+    request: Identifier
+    by: Asker
+    frames: tuple[Identifier, ...] = Field(min_length=1)
+    scene: Scene
+    until: Instant | None = None
 
 
 def encode_own_setup(setup: OwnShowSetup | None) -> bytes:

@@ -49,8 +49,8 @@ from contracts.models import (
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_impeded import ImpededFrames
 from contracts.node_link import NODE_BUS_URL
+from contracts.node_queue import NodeQueues
 from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports, Presenting
-from contracts.own_show import OwnShows
 from contracts.photo_crop import CENTRED, crop_window
 from contracts.player_control import (
     CAPABILITIES,
@@ -87,9 +87,9 @@ from player.luts import LutWants, PlayerLuts
 from player.mainloop import DispatchRefused, LatePosts, LoopLate, MainLoopDispatcher, Tick
 from player.output_discovery import discover_outputs
 from player.own_content import NodeContent, OwnContent
-from player.own_show import is_own
 from player.player_line import PlayerLine
 from player.probe_responder import ProbeResponder
+from player.queue_turns import is_own
 from player.renderer_root import start_renderer
 from player.rendering import Renderer
 from player.report_outbox import ReportOutbox
@@ -441,10 +441,10 @@ class PlayerService:
         self._node_bus_url = node_bus_url
         self._room_lights_reader: WallReader | None = None
         self.line = PlayerLine(release_digest, url=node_bus_url)
-        # This Pi's own show (decision 0063), followed from `start` too: the latest one stated, and
+        # This Node's own queues (decision 0067), followed from `start` too: the latest one stated, and
         # whether it was ever stated (None is a statement: this Pi has none).
         self.own_content = NodeContent(node_bus_url) if own_content is None else own_content
-        self._own_shows: OwnShows | None = None
+        self._queues: NodeQueues | None = None
         self._own_stated = asyncio.Event()
         self._executor_made = asyncio.Lock()
         self._line_started = False
@@ -809,8 +809,8 @@ class PlayerService:
         self.executor.belongs_to(registered.player_id)
 
     async def _make_executor(self, player_id: str) -> None:
-        """The cache and the executor, once: at the first registration, or for this Pi's own show when
-        that comes first (decision 0063). Neither is kept unless both are made."""
+        """The cache and the executor, once: at the first registration, or for this Node's own queues when
+        those come first (decision 0063). Neither is kept unless both are made."""
         async with self._executor_made:
             if self.executor is not None:
                 return
@@ -844,17 +844,17 @@ class PlayerService:
                 self.cache = self.executor = None
                 raise
 
-    def own_shows_stated(self, shows: OwnShows | None) -> None:
-        """What Content states this Pi's own show is (its reader's thread)."""
+    def queues_stated(self, queues: NodeQueues | None) -> None:
+        """What Content states this Node's own queues are (its reader's thread)."""
         with self._lock:
-            self._own_shows = shows
+            self._queues = queues
         if self._loop is not None:
             with contextlib.suppress(RuntimeError):     # this loop already closed
                 self._loop.call_soon_threadsafe(self._own_stated.set)
 
     async def _own_loop(self) -> None:
-        """This Pi's own show, for as long as the Player runs, Central there or not (decision 0063): each
-        statement to the executor, and the photos it lists that the Player does not hold, from Content.
+        """This Node's own queues, for as long as the Player runs, Central there or not (decision 0063): each
+        statement to the executor, and the photos they list that the Player does not hold, from Content.
         It wakes for a statement and for a photo the cache let go (`_cache_loop`); one it could not get is
         asked for again after MEDIA_RETRY_BACKOFF."""
         attempts: dict[Variant, tuple[int, float]] = {}
@@ -862,7 +862,7 @@ class PlayerService:
             self._own_stated.clear()
             again = MEDIA_RETRY_BACKOFF[0]          # a failure of its own: tried again as a fetch is
             try:
-                again = await self._keep_own_show(attempts)
+                again = await self._keep_queues(attempts)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -870,20 +870,20 @@ class PlayerService:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._own_stated.wait(), again)
 
-    async def _keep_own_show(self, attempts: dict[Variant, tuple[int, float]]) -> float | None:
+    async def _keep_queues(self, attempts: dict[Variant, tuple[int, float]]) -> float | None:
         """One pass; the seconds until a photo it could not get is due again, None with none."""
         loop = asyncio.get_running_loop()
         with self._lock:
-            shows = self._own_shows
+            queues = self._queues
         if self.executor is None:
-            if shows is None:
+            if queues is None:
                 return None
-            await self._make_executor(shows.player_id)
+            await self._make_executor(queues.player_id)
         executor = self.executor
 
         def accept() -> None:
             self._main()
-            executor.accept_own_shows(shows)
+            executor.accept_queues(queues)
             with self._lock:
                 if (alone := executor.standing_alone()) is not None:
                     self._configuration = alone
@@ -918,7 +918,7 @@ class PlayerService:
                     held = set(executor.own_wanted())
                     await loop.run_in_executor(self._worker, executor.maintain_cache)
                     if not held.issuperset(executor.own_wanted()):
-                        self._own_stated.set()          # the cache let one of the own show's photos go
+                        self._own_stated.set()          # the cache let one of the queues' photos go
                 if executor is not None and (self._verify_due.is_set() or now - verified_at >= 10):
                     failed = self._verify_due.is_set()
                     if failed:
@@ -1491,7 +1491,7 @@ class PlayerService:
 
     def start_node_bus(self):
         """The room lights followed from the Node's WALL mirror, the Player's own line written, and this
-        Pi's own show followed (decision 0063), each on its own thread, never blocking the Player (the
+        Node's own queues followed (decision 0063), each on its own thread, never blocking the Player (the
         bus away keeps the last document: the mirror; the line holds its reports until it attaches).
         `start` calls it; on the GLib thread."""
         self._main()
@@ -1500,7 +1500,7 @@ class PlayerService:
         self._line_started = True
         self.line.start()
         self._room_lights_reader = start_room_lights(self, self._node_bus_url)
-        self.own_content.follow(self.own_shows_stated)
+        self.own_content.follow(self.queues_stated)
 
     def _running_ms(self) -> int:
         return int(self.clock.monotonic() * 1000)

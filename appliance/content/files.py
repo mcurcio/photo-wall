@@ -1,5 +1,5 @@
 """What Content keeps across a restart of itself (decision 0063): the setup as Central sent it, each Frame's
-queue, and the photos, in the unit's runtime directory (memory, gone when the Pi is off). The setup holds the
+queues, and the photos, in the unit's runtime directory (memory, gone when the Pi is off). The setup holds the
 library's key: the directory is this program's alone. Each file is replaced whole, so a stop at any moment
 leaves the old or the new one."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Final
 
 from pydantic import ValidationError
 
-from appliance.content.queues import HeldPhoto, Queues
+from appliance.content.shelf import Shelf
 from central.photo_library.own_show import OwnShowSetup, decode_own_setup, setup_digest
 
 log = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ CONTENT_DIRECTORY: Final = Path("/run/photo-wall-content")
 
 class ContentFiles:
     def __init__(self, directory: Path = CONTENT_DIRECTORY) -> None:
-        self._setup, self._queues, self._photos = directory / "setup", directory / "queues", directory / "photos"
+        self._setup, self._shelf, self._photos = directory / "setup", directory / "queues", directory / "photos"
         self._photos.mkdir(mode=0o700, exist_ok=True)
 
     def setup(self) -> tuple[OwnShowSetup | None, str | None]:
@@ -39,21 +39,18 @@ class ContentFiles:
     def keep_setup(self, raw: bytes) -> None:
         _replace(self._setup, raw)
 
-    def queues(self) -> Queues:
-        """The queues held, less any photo whose file is not there."""
+    def shelf(self) -> Shelf:
+        """The queues held, less whatever file is not there."""
         try:
-            kept = Queues.model_validate_json(self._queues.read_bytes())
+            return Shelf.model_validate_json(self._shelf.read_bytes()).with_files(lambda sha256: self._photo(sha256).exists())
         except (FileNotFoundError, ValidationError):
-            return Queues()
-        frames = {output: tuple(photo for photo in photos if self._photo(photo.photo.variant.sha256).exists())
-                  for output, photos in kept.frames.items()}
-        return Queues(frames={output: photos for output, photos in frames.items() if photos})
+            return Shelf()
 
-    def keep_queues(self, queues: Queues) -> None:
-        _replace(self._queues, queues.model_dump_json().encode())
+    def keep_shelf(self, shelf: Shelf) -> None:
+        _replace(self._shelf, shelf.model_dump_json().encode())
 
-    def keep_photo(self, held: HeldPhoto, data: bytes) -> None:
-        _replace(self._photo(held.photo.variant.sha256), data)
+    def keep_photo(self, sha256: str, data: bytes) -> None:
+        _replace(self._photo(sha256), data)
 
     def photo(self, sha256: str) -> bytes | None:
         try:

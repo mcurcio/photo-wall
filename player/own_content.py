@@ -1,4 +1,4 @@
-"""What this Pi's Content states and holds for the Player (decision 0063): the own shows followed on the
+"""What this Pi's Content states and holds for the Player (decisions 0063 and 0067): the queues followed on the
 Node's bus, and their photos read from Content on this machine alone.
 
 No Central and no Immich here: the address is the one constant `OWN_MEDIA_URL` (contracts/own_show.py),
@@ -14,13 +14,8 @@ import httpx
 
 from contracts.models import Variant
 from contracts.node_link import NODE_BUS_URL
-from contracts.own_show import (
-    CONTENT_LINE,
-    OWN_MEDIA_URL,
-    OWN_SHOWS_KEY,
-    OwnShows,
-    decode_own_shows,
-)
+from contracts.node_queue import NODE_QUEUES_KEY, NodeQueues, decode_node_queues
+from contracts.own_show import CONTENT_LINE, OWN_MEDIA_URL
 from nodeapi.node import StateReader
 
 log = logging.getLogger(__name__)
@@ -33,8 +28,8 @@ OWN_PHOTO_BYTES: Final = 32 * 1024 * 1024
 class OwnContent(Protocol):
     """The Player's side of Content."""
 
-    def follow(self, changed: Callable[[OwnShows | None], None]) -> None:
-        """Call `changed`, on a thread of its own, with each statement of the own shows."""
+    def follow(self, changed: Callable[[NodeQueues | None], None]) -> None:
+        """Call `changed`, on a thread of its own, with each statement of the queues."""
 
     async def photo(self, variant: Variant) -> bytes | None:
         """The photo's bytes, or None when Content does not serve them now."""
@@ -49,16 +44,16 @@ class NodeContent:
         self._url, self._media_url = url, media_url
         self._reader: StateReader | None = None
 
-    def follow(self, changed: Callable[[OwnShows | None], None]) -> None:
+    def follow(self, changed: Callable[[NodeQueues | None], None]) -> None:
         def offered(key: str, value: bytes) -> None:
             try:
-                shows = decode_own_shows(value)
+                queues = decode_node_queues(value)
             except ValueError:
-                log.warning("player: an own show the codec refuses is dropped; the last stays")
+                log.warning("player: queues the codec refuses are dropped; the last stays")
                 return
-            changed(shows)
+            changed(queues)
 
-        self._reader = StateReader(READER_COMPONENT, CONTENT_LINE, frozenset({OWN_SHOWS_KEY}), url=self._url)
+        self._reader = StateReader(READER_COMPONENT, CONTENT_LINE, frozenset({NODE_QUEUES_KEY}), url=self._url)
         self._reader.state.on_change(offered)
         self._reader.start()
 

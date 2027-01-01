@@ -1,4 +1,7 @@
 appliance/content/*.py usr/lib/photo-wall/node-content/appliance/content
+appliance/content/choosing/*.py usr/lib/photo-wall/node-content/appliance/content/choosing
+appliance/content/making/*.py usr/lib/photo-wall/node-content/appliance/content/making
+appliance/content/queue/*.py usr/lib/photo-wall/node-content/appliance/content/queue
 central/__init__.py usr/lib/photo-wall/node-content/central
 central/installation_models.py usr/lib/photo-wall/node-content/central
 central/displays/__init__.py usr/lib/photo-wall/node-content/central/displays

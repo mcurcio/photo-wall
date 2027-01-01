@@ -1,7 +1,7 @@
 <!-- page-kind: knowledge -->
 # 0063 — A Pi keeps a show of its own
 
-**Date:** 2026-12-31 · **Page kind:** knowledge · **Status:** built as described; not run on a real Pi. **Layer:** module. **Builds on:** [0044](0044-content-decides-time-and-central-claims-players.md) (the domain), [0057](0057-the-parts-on-each-pi.md) (the parts), [0058](0058-a-covered-show-rests.md) (a covered show rests).
+**Date:** 2026-12-31 · **Page kind:** knowledge · **Status:** built; **The queue** below is replaced by [0067](0067-a-node-plays-its-own-queue.md), the rest holds; not run on a real Pi. **Layer:** module. **Builds on:** [0044](0044-content-decides-time-and-central-claims-players.md) (the domain), [0057](0057-the-parts-on-each-pi.md) (the parts), [0058](0058-a-covered-show-rests.md) (a covered show rests).
 
 ## What it is for
 
@@ -38,7 +38,7 @@ flowchart LR
 |---|---|---|
 | **Central**, `central/own_shows` | Which source each Pi shows of its own; sending the setup again whenever the one Content states differs | Chooses the photos |
 | **Content**, `appliance/content` (new program) | The setup as last sent (the source, the Frames' placement, the Never show list, the key), the photos it holds, each Frame's queue. All in files in memory, so Content starting again loses nothing | States the key, or decides when a photo shows |
-| **Player**, `player/own_show.py` and the executor | Playing each queue beneath everything of Central's | Knows about Immich |
+| **Player**, `player/queue_turns.py` and the executor | Playing each queue beneath everything of Central's | Knows about Immich |
 
 **The placement** (which Frame is on which port, its Position, mat and light) has one owner, Central. Content holds the copy Central last sent and states it with the queues, so a Player that starts alone can be set up from it. Central's own configuration replaces it when it arrives.
 
@@ -50,6 +50,8 @@ flowchart LR
 - Its turns run on this Pi's own running clock. When Central's time arrives or moves, they move with it, and the picture on screen stays.
 
 ## The queue
+
+**Replaced by [0067](0067-a-node-plays-its-own-queue.md):** a queue whose items play once, in order, and that others may edit. What follows is how it was.
 
 Each Frame has one list of still photos, each with its own seconds. The Player shows them in order, skips one it does not hold or that another Frame of the Pi shows now, and starts again at the top after the last. A picture on screen is never swapped, only ended early: when its photo is listed no more (a Never show, another source, another rule) or its turn is now shorter, it goes with the usual fade once the next one is prepared, about seven seconds later. A photo that cannot be drawn is passed over until the list is stated again.
 
