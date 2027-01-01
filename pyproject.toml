@@ -480,13 +480,13 @@ type = "forbidden"
 source_modules = ["media.work"]
 forbidden_modules = ["appliance", "player", "nodeapi", "central.infra", "central.db", "central.app", "central.registry",
                      "central.fleet", "central.planner", "central.coordination", "media.worker", "media.prepare",
-                     "psycopg", "procrastinate", "cv2"]
+                     "psycopg", "procrastinate", "cv2", "central.photo_library.own_show", "contracts.node_queue"]
 
 [[tool.importlinter.contracts]]
 name = "Media work points down"
 type = "layers"
 containers = ["media.work"]
-layers = ["service", "client", "door | bench", "alone | picture | heif", "model"]
+layers = ["service | client", "door | bench", "alone | picture | heif", "model"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

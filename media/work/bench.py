@@ -15,14 +15,15 @@ from central.photo_library.rendition import FrameNeed, copy_ladder
 from media.library_client import FetchedRendition, FetchStep, LibraryUnavailable
 from media.models import MediaError
 from media.work.alone import alone
-from media.work.model import NotDone, Picture, PictureWanted
+from media.work.model import NotDone, Picture, PictureWanted, reason_of
 from media.work.picture import picture_of
 
 log = logging.getLogger(__name__)
 
+PICTURE_SECONDS: Final = 120.0
+"""The longest one picture may take; it takes a second or a few."""
 ROOM_SECONDS: Final = 5.0
 """How long it waits for room before it says `busy`: what was given up on a moment ago is still ending."""
-_AWAY: Final = frozenset({"upstream_unavailable", "upstream_timeout", "upstream_permission"})
 
 
 class Originals(Protocol):
@@ -63,10 +64,9 @@ class Bench:
             with tempfile.TemporaryDirectory(prefix="media-work-") as folder:
                 fetched = await library.fetch_rendition(
                     wanted.photo, plan=copy_ladder(wanted.photo, None), needs=(wanted.need,), destination=Path(folder) / "photo")
-                made = await alone(_picture, self._reads, fetched.path, wanted.need, self._pixels_max)
+                made = await alone(PICTURE_SECONDS, _picture, self._reads, fetched.path, wanted.need, self._pixels_max)
         except MediaError as error:
-            raise NotDone("library-away" if error.code in _AWAY else "gone" if error.code == "asset_changed"
-                          else "unreadable") from None
+            raise NotDone(reason_of(error)) from None
         except LibraryUnavailable:
             raise NotDone("library-away") from None
         finally:

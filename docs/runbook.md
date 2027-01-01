@@ -701,11 +701,10 @@ Optional ([0068](decisions/0068-media-work-anywhere.md)). Each Node makes its ow
 
 **To turn it on:**
 
-1. Update every Node to a release that has it. An older one refuses the whole setup, and keeps the one it had.
-2. Start the service (`docker compose --profile media up -d media` with the repository's Compose file), and open `http://<its address>:8095/healthz` from the home network.
-3. Give Central's **media worker** `PHOTO_WALL_MEDIA_SERVICE_URL` (the address the Nodes use) and the same `PHOTO_WALL_MEDIA_SERVICE_KEY` (or `_FILE`), and restart it. It sends each Node its setup again.
+1. Start the service (`docker compose --profile media up -d media` with the repository's Compose file), and open `http://<its address>:8095/healthz` from the home network.
+2. Give Central's **media worker** `PHOTO_WALL_MEDIA_SERVICE_URL` (the address the Nodes use) and the same `PHOTO_WALL_MEDIA_SERVICE_KEY` (or `_FILE`), and restart it. It sends each Node its setup again. A Node of an older release gets one without the service, until it is updated.
 
-To turn it off, take the address away from the media worker and restart it. With the service down the Nodes go on by themselves, two seconds later a photo. A setting that is wrong offers nothing and is named in the worker's log ("media service not offered to the Nodes").
+To turn it off, take the address away from the media worker and restart it. With the service down the Nodes go on by themselves. A setting that is wrong offers nothing and is named in the worker's log ("media service not offered to the Nodes").
 
 ### The page a Node serves itself
 
@@ -1372,7 +1371,7 @@ systemctl list-units --type=mount | grep photo                         # the tra
 - `memory_peak:app` and `oom_kill:app` cover the Player, whose file pages (its libraries, read from the image) now count against the app slice. Refaults show on the box, not in a metric: `cat /sys/fs/cgroup/photowallapp.slice/memory.events`, where rising `high` or `max` counts mean the Player's working set is pressing its line. These are clean file pages, so they slow the Player rather than kill it.
 
 - `memory_peak:content` is the most memory the program behind a Pi's own show has used since the Pi started ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). Its limit is 224 MiB (234,881,024). `oom_kill:content` above 0 means it reached that limit and was stopped; it starts again with the photos it had. Report both with the release.
-- `memory_peak:media` and `oom_kill:media` are the same for the Node's media work ([0068](decisions/0068-media-work-anywhere.md)); its limit is 256 MiB. A kill there is one photo shown smaller, not a fault of the Node.
+- `memory_peak:media` and `oom_kill:media` are the same for the Node's media work ([0068](decisions/0068-media-work-anywhere.md)); its limit is 288 MiB. A kill there is one photo shown smaller, not a fault of the Node.
 - `memory_peak:logs` and `oom_kill:logs` are the same for the log reader; its limit is 48 MiB.
 
 **Where a Node's work goes.** `cpu_seconds:<part>` is the processor time a part has used since the Node started, and `gpu_seconds:<queue>` the GPU's. They only rise, so read them in Prometheus as a rate, which is the share of one core (a Pi 5 has four) or of the GPU:

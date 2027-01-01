@@ -21,7 +21,8 @@ from central.infra.commit_wakes import CommitWakes
 from central.infra.own_show_store import content_stated_in, setups_in
 from central.own_shows.policy import to_send
 from central.own_shows.ports import ContentCalls
-from central.photo_library.own_show import MediaService, encode_own_setup, setup_digest
+from central.photo_library.media_service import MediaService
+from central.photo_library.own_show import encode_own_setup, setup_digest
 from contracts.own_show import CONTENT_COMPONENT, CONTENT_LINE, SETUP_METHOD, decode_content_status
 from nodeapi.buffers import state_stream
 from nodeapi.pull import Read
@@ -42,6 +43,10 @@ class OwnShowSender:
         # its answer comes before its next statement does, and only a newer one can call for the same setup
         # again. One that refuses it is not sent the library's key at every wake.
         self._answered: dict[str, tuple[float, str]] = {}
+        # Nodes that took no setup naming the media service: of a release before it, as after going back. Each is
+        # asked again once it has started anew, which is how it comes to another release. With each, when the
+        # statement it refused one after was heard.
+        self._without_service: dict[str, float] = {}
 
     def heard(self, _device_id: str, stream: str, _reads: Sequence[Read]) -> None:
         if stream == _STREAM:
@@ -67,7 +72,12 @@ class OwnShowSender:
         with self._db.read_snapshot() as conn:
             stated, setups = content_stated_in(conn), setups_in(conn, self._media)
         wanted = {}
+        for device_id, (heard_at, status) in stated.items():
+            if status.setup is None and self._without_service.get(device_id) != heard_at:
+                self._without_service.pop(device_id, None)
         for device_id, setup in setups.items():
+            if device_id in self._without_service:
+                setup = setup.model_copy(update={"media": None})
             try:
                 wanted[device_id] = encode_own_setup(setup)
             except ValueError:
@@ -92,6 +102,9 @@ class OwnShowSender:
             log.info("own show of %s: sent", device_id)
         else:
             log.warning("own show of %s: its Node did not take it", device_id)
+            if self._media is not None and device_id not in self._without_service:
+                self._without_service[device_id] = heard_at
+                self._wakes.wake()                   # again at once, without the word it may not know
 
 
 __all__ = ["CALL_SECONDS", "LOOK_SECONDS", "OwnShowSender"]

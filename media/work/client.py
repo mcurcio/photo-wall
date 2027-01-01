@@ -1,19 +1,22 @@
 """Media work asked of a door (decision 0068): this machine's own, by its socket, or a service's, by its address."""
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Final
 
 import httpx
 
-from contracts.models import MAX_VARIANT_BYTES
-from media.work.alone import SECONDS
+from media.work.bench import PICTURE_SECONDS
 from media.work.door import PICTURE_PATH, SIZE_HEADER
-from media.work.model import REASONS, NotDone, Picture, PictureWanted, Reason
+from media.work.model import PICTURE_BYTES, REASONS, NotDone, Picture, PictureWanted, Reason
 
 _SIZE: Final = re.compile(r"([1-9][0-9]{0,4})x([1-9][0-9]{0,4})")
-_TIMES: Final = httpx.Timeout(10, connect=2, read=2 * SECONDS)
+log = logging.getLogger(__name__)
+
+EDGE_MAX: Final = 16384                  # contracts/models.py Variant
+_TIMES: Final = httpx.Timeout(10, connect=2, read=2 * PICTURE_SECONDS)
 """A service that is not there is known soon; the work, and the library's answer before it, take as long as they do."""
 
 
@@ -35,14 +38,15 @@ class AskedOf:
                 body = bytearray()
                 async for part in answer.aiter_bytes():
                     body += part
-                    if len(body) > MAX_VARIANT_BYTES:
+                    if len(body) > PICTURE_BYTES:
                         raise NotDone("lost")
-        except httpx.HTTPError:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:          # an address nobody can be asked at, too
+            log.warning("media work: no answer (%s)", type(error).__name__)
             raise NotDone("lost") from None
         size = _SIZE.fullmatch(answer.headers.get(SIZE_HEADER, ""))
         if answer.status_code != 200:
             raise NotDone(_reason(answer, bytes(body)))
-        if size is None or not body:
+        if size is None or not body or max(int(size[1]), int(size[2])) > EDGE_MAX:
             raise NotDone("lost")
         return Picture(bytes(body), int(size[1]), int(size[2]))
 
@@ -51,6 +55,7 @@ def _reason(answer: httpx.Response, body: bytes) -> Reason:
     for reason in REASONS:
         if answer.status_code >= 400 and body == b'{"reason": "%s"}' % reason.encode():
             return reason
+    log.warning("media work: answered %d, which is none of its own answers", answer.status_code)
     return "lost"
 
 

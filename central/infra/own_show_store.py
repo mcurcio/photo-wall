@@ -31,8 +31,9 @@ from central.own_shows.model import (
     OwnShowRefused,
     OwnShowView,
 )
+from central.photo_library.media_service import MediaService
 from central.photo_library.model import SourceQuery
-from central.photo_library.own_show import MediaService, OwnFrame, OwnLibrary, OwnShowSetup
+from central.photo_library.own_show import OwnFrame, OwnLibrary, OwnShowSetup
 from central.wall_plan.fit import fit_target
 from contracts.own_show import (
     CONTENT_LINE,

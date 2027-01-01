@@ -21,6 +21,7 @@ from test_immich_library import ref
 
 from central.photo_library.model import LibraryAsset
 from central.photo_library.rendition import FrameNeed
+from media.immich import LibraryLimits, _measure
 from media.library_client import FetchedRendition
 from media.models import MediaError
 from media.work import heif
@@ -28,7 +29,7 @@ from media.work.alone import alone
 from media.work.bench import Bench
 from media.work.client import AskedOf
 from media.work.door import Door
-from media.work.model import REASONS, NotDone, Picture, PictureWanted
+from media.work.model import PICTURE_BYTES, REASONS, NotDone, Picture, PictureWanted
 from media.work.picture import PIXELS_ON_A_PI, picture_of
 
 FRAME = FrameNeed(aspect=16 / 9, width=1920, height=1080)
@@ -143,7 +144,7 @@ def heic(tmp_path: Path, size=(2400, 1800), **how) -> Path:
 
 
 def test_a_heic_photo_is_read_with_the_systems_library(tmp_path):
-    picture = asyncio.run(alone(_heic, heic(tmp_path)))
+    picture = asyncio.run(alone(20, _heic, heic(tmp_path)))
     assert abs(picture.width - 1920) <= 2 and abs(picture.height - 1440) <= 2
     image = opened(picture)
     assert near(image.getpixel((20, 20)), RED) and near(image.getpixel((image.width - 20, 20)), BLUE)
@@ -153,7 +154,7 @@ def test_a_heic_photo_cut_short_is_unreadable_and_a_missing_library_is_said(tmp_
     path = heic(tmp_path)
     path.write_bytes(path.read_bytes()[:200])
     with pytest.raises(NotDone, match="unreadable"):
-        asyncio.run(alone(_heic, path))
+        asyncio.run(alone(20, _heic, path))
     with pytest.raises(OSError):
         heif.register("libheif-that-is-not-there.so")
 
@@ -190,14 +191,14 @@ def _gone(pid: int) -> bool:
                                          (functools.partial(_dies, signal.SIGSEGV), "lost")])
 def test_work_that_ends_badly_takes_nothing_along(work, reason):
     with pytest.raises(NotDone) as refused:
-        asyncio.run(alone(work))
+        asyncio.run(alone(20, work))
     assert refused.value.reason == reason
 
 
 def test_giving_up_stops_the_program(tmp_path):
     async def go() -> int:
         said = tmp_path / "pid"
-        working = asyncio.ensure_future(alone(_tells_and_waits, said))
+        working = asyncio.ensure_future(alone(20, _tells_and_waits, said))
         async with asyncio.timeout(20):
             while not said.exists() or not said.read_text():
                 await asyncio.sleep(.01)
@@ -410,5 +411,66 @@ def test_a_door_on_a_socket_ends_once_nobody_asks(tmp_path):
             assert not serving.done()
             async with asyncio.timeout(5):
                 await serving
+
+    asyncio.run(go())
+
+
+def test_a_picture_is_never_larger_than_a_node_keeps(tmp_path):
+    """Noise, which no quality makes small at once: it is made less fine until it fits."""
+    noise = Image.effect_noise((2000, 1500), 60).convert("RGB")
+    fine = io.BytesIO()
+    noise.save(fine, "JPEG", quality=92)
+    assert fine.tell() > PICTURE_BYTES / 2
+    wide = FrameNeed(aspect=4 / 3, width=4000, height=3000)
+    picture = picture_of(file(tmp_path, noise.resize((4000, 3000)), quality=95), wide, PIXELS_ON_A_PI)
+    assert (picture.width, picture.height) == (4000, 3000) and len(picture.jpeg) <= PICTURE_BYTES
+
+
+def test_a_photo_in_colours_nothing_here_converts_is_refused_alike_everywhere(tmp_path):
+    """PQ, by the file's own colour box, whichever library decodes it."""
+    path = tmp_path / "hdr.heic"
+    pillow_heif.from_pillow(halves(800, 600)).save(path, quality=90, save_nclx_profile=True, color_primaries=9,
+                                                   transfer_characteristics=16, matrix_coefficients=9)
+    with pytest.raises(NotDone, match="unreadable"):
+        asyncio.run(alone(20, _heic, path))
+
+
+def test_a_small_file_of_many_pixels_is_refused_without_decoding_it(tmp_path, monkeypatch):
+    """A PNG's turn is looked for before its pixels only. Mutation probe: ask `getexif` of every PNG."""
+    path = file(tmp_path, Image.new("RGB", (6000, 6000)), "PNG")
+    monkeypatch.setattr("PIL.PngImagePlugin.PngImageFile.load", lambda _self: pytest.fail("decoded"))
+    with pytest.raises(NotDone, match="unreadable"):
+        picture_of(path, FRAME, PIXELS_ON_A_PI)
+    assert _measure(path, LibraryLimits()) == (6000, 6000)
+
+
+@pytest.mark.parametrize("address", ["http://media:port", "http://[fe80::1", "http://xn--a:8095"])
+def test_an_address_nobody_has_is_lost_not_a_fault(address):
+    with pytest.raises(NotDone, match="lost"):
+        asyncio.run(AskedOf(address).picture(WANTED))
+
+
+def test_an_answer_larger_than_a_picture_is_lost():
+    async def go() -> None:
+        for made in (Picture(bytes(PICTURE_BYTES + 1), 10, 10), Picture(b"x", 20_000, 10)):
+            async with door(Work(made)) as address:
+                with pytest.raises(NotDone, match="lost"):
+                    await AskedOf(address).picture(WANTED)
+
+    asyncio.run(go())
+
+
+def test_whoever_does_not_read_the_answer_is_not_waited_for(monkeypatch):
+    monkeypatch.setattr("media.work.door.ANSWER_SECONDS", .1)
+
+    async def go() -> None:
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            serving = asyncio.ensure_future(Door(Work(Picture(bytes(30_000_000), 10, 10))).serve(listener, idle=.2))
+            body = WANTED.model_dump_json().encode()
+            _, writer = await asyncio.open_connection(*listener.getsockname(), limit=1024)
+            writer.write(b"POST /v1/picture HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            async with asyncio.timeout(5):
+                await serving
+            writer.close()
 
     asyncio.run(go())

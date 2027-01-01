@@ -246,7 +246,7 @@ _CONTENT_SHARED: Final = (
     "central/photo_library/rendition.py", "central/wall_plan/__init__.py", "central/wall_plan/fit.py",
     "central/wall_plan/fit_settings.py", "central/wall_plan/key_content.py", "media/__init__.py",
     "media/faces.py", "media/immich.py", "media/library_client.py", "media/limits.py", "media/models.py",
-    "media/pool_check.py", "media/srgb.py", "media/work/**",
+    "media/pool_check.py", "media/srgb.py", "media/still_header.py", "media/work/**",
 )
 _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian/**",
                      "debian-packaging/**", "scripts/import_check.py",

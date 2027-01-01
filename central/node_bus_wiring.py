@@ -78,8 +78,7 @@ from central.infra.own_show_wakes import OWN_SHOWS_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
 from central.infra.release_wakes import RELEASES_CHANNEL
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
-from central.photo_library.media_service import media_service_from
-from central.photo_library.own_show import MediaService
+from central.photo_library.media_service import MediaService, media_service_from
 from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
 from central.version import central_version

@@ -39,7 +39,12 @@ from appliance.content.queue.model import (
     wants,
 )
 from appliance.content.shelf import CannotBe, Made, Shelf
-from central.photo_library.model import ConnectionSecret, KeyRejected, UnexpectedAnswer
+from central.photo_library.model import (
+    ConnectionSecret,
+    KeyRejected,
+    LibraryAsset,
+    UnexpectedAnswer,
+)
 from central.photo_library.own_show import (
     OwnFrame,
     OwnShowSetup,
@@ -104,6 +109,7 @@ class Content:
         self._barren: set[QueueId] = set()
         self._failures = 0
         self._changed = asyncio.Event()
+        self._making: asyncio.Future[tuple[Variant, bytes]] | None = None
         self._wish = object()                       # another one with each setup, and each Show now begun or over
 
     @property
@@ -318,6 +324,8 @@ class Content:
     def _wish_again(self, programme: Programme) -> None:
         """Something else is wanted: what is being looked for is dropped, and this looked for at once."""
         self._wish, self._failures, self._away, self._barren = object(), 0, None, set()
+        if self._making is not None:
+            self._making.cancel()
         self._put_programme(programme)
         self._look_again()
 
@@ -365,7 +373,7 @@ class _Looks:
                                                     now=content._clock.utc(), have=have)) as found:
                     async for each in found:
                         try:
-                            variant, data = await content._make(self.library, each.asset, _need(frame), self._setup.media)
+                            variant, data = await self._made(each.asset, frame)
                         except CannotMake:
                             continue
                         self._check()
@@ -394,7 +402,7 @@ class _Looks:
             item, frame = wanted
             try:
                 chosen = await choose_asked(self.library, self._setup, frame, item.show)
-                variant, data = await content._make(self.library, chosen.asset, _need(frame), self._setup.media)
+                variant, data = await self._made(chosen.asset, frame)
             except (CannotShow, CannotMake) as cannot:
                 self._check()
                 content._put(content._shelf.with_made({item.id: CannotBe(why=cannot.why)})
@@ -402,6 +410,19 @@ class _Looks:
                 continue
             self._check()
             self._keep(item.id, chosen, variant, data, frame, content._shelf.programme)
+
+    async def _made(self, asset: LibraryAsset, frame: OwnFrame) -> tuple[Variant, bytes]:
+        """Given up at once when something else is wished for."""
+        content, looking = self._content, asyncio.current_task()
+        content._making = making = asyncio.ensure_future(content._make(self.library, asset, _need(frame), self._setup.media))
+        try:
+            return await making
+        except asyncio.CancelledError:
+            if looking is not None and looking.cancelling():
+                raise
+            raise _Overtaken from None
+        finally:
+            content._making = None
 
     def _next_to_make(self) -> tuple[Item, OwnFrame] | None:
         shelf = self._content._shelf

@@ -111,9 +111,9 @@ BUS_SECONDS = 15
 # below what the probe's fill takes.
 BUS_OOM_CAP = 24 * 1024 * 1024
 # The refused scenario's fake board (tests/node_pid1_central_inner.py): MemTotal 2097152 kB,
-# below the smallest memory class, pi5-4gb's 3936 MiB (appliance/kernel/capacity.py CLASSES).
+# below the smallest memory class, pi5-4gb's 3968 MiB (appliance/kernel/capacity.py CLASSES).
 REFUSED_TOTAL_BYTES = 2097152 * 1024
-SMALLEST_CLASS_BYTES = 3936 * 1024 * 1024
+SMALLEST_CLASS_BYTES = 3968 * 1024 * 1024
 # The join: a fresh leaf's first record reaches Central's database within this (a Node that dials
 # before its account exists links about 40 s later, erratum E-E3D-S2-3); a Node's WALL mirror is
 # current again about a minute after a hub outage (erratum E-E3B-FR1).

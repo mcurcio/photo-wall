@@ -72,6 +72,58 @@ def test_whatever_the_service_says_no_with_this_pi_makes_it(reason):
     assert made(HomeImmich(photos(1)), Work(OURS))[1] == OURS.jpeg
 
 
+def test_a_service_that_does_not_answer_is_left_alone_for_a_while(monkeypatch):
+    monkeypatch.setattr("appliance.content.making.making.SERVICE_SECONDS", .05)
+    now = [0.]
+
+    class Silent(Work):
+        async def picture(self, wanted) -> Picture:
+            self.asked.append(wanted)
+            await asyncio.sleep(60)
+
+    there, other = Silent(THEIRS), SERVICE.model_copy(update={"url": "http://another.test"})
+    workshops = Workshops(Work(OURS), lambda _: there, time=lambda: now[0])
+
+    async def go() -> None:
+        for at, service, asked in ((0., SERVICE, 1), (59., SERVICE, 1), (59., other, 2), (200., SERVICE, 3)):
+            now[0] = at
+            assert (await workshops(HomeImmich(), PHOTO, NEED, service))[1] == OURS.jpeg
+            assert len(there.asked) == asked
+
+    asyncio.run(go())
+
+
+def test_a_show_now_is_looked_for_at_once_though_a_picture_takes_long(tmp_path):
+    asked, given_up = [], []
+
+    async def make(copies, asset, need, service):
+        asked.append(asset)
+        if len(asked) == 1:
+            try:
+                await asyncio.sleep(60)
+            finally:
+                given_up.append(asset)
+        return await from_the_preview(copies, asset, need, service)
+
+    async def go() -> None:
+        immich = HomeImmich(photos(1, 2, 3))
+        content = Content(ContentFiles(tmp_path), immich.open, lambda *_: None, clock=ManualClock(1_800_000_000), make=make)
+        running = asyncio.create_task(content.run())
+        content.take(encode_own_setup(setup()))
+        async with asyncio.timeout(10):
+            while not asked:
+                await asyncio.sleep(.005)
+            content.take(encode_own_setup(setup(seconds=90)))
+            while len(asked) < 2:
+                await asyncio.sleep(.005)
+        assert given_up == asked[:1] and not running.done()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize("reason", REASONS)
 def test_what_neither_makes_is_shown_from_the_librarys_smaller_copy(reason):
     variant, data = made(HomeImmich(photos(1)), Work(NotDone(reason)), Work(NotDone(reason)))
