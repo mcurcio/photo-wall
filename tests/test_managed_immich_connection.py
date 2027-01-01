@@ -25,7 +25,12 @@ from support.photo_pools import seed_source
 from central.app import create_app
 from central.media_queue import CHECK_CONNECTION_TASK
 from central.photo_library.model import ContactAnswer, ImmichUser, ImmichVersion, SourceQuery
-from central.photo_library.provisioning import KEY_FILE_VARIABLE, KEY_VARIABLE, URL_VARIABLE
+from central.photo_library.provisioning import (
+    KEY_FILE_VARIABLE,
+    KEY_VARIABLE,
+    NODE_URL_VARIABLE,
+    URL_VARIABLE,
+)
 
 ADMIN = "managed-connection-operator-" + "t" * 32
 AUTH = {"Authorization": "Bearer " + ADMIN}
@@ -45,7 +50,7 @@ def start(registry, tmp_path, monkeypatch):
     def started(**env):
         while clients:   # the running Central stops first
             clients.pop().__exit__(None, None, None)
-        for name in (URL_VARIABLE, KEY_VARIABLE, KEY_FILE_VARIABLE):
+        for name in (URL_VARIABLE, NODE_URL_VARIABLE, KEY_VARIABLE, KEY_FILE_VARIABLE):
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
@@ -115,6 +120,23 @@ def test_a_key_or_address_change_updates_it_in_place_and_keeps_its_immich_user(s
     assert [job["args"] for job in _checks(library.db)] == [{"connection_ref": ref}] * 3
 
 
+def test_the_nodes_own_address_is_kept_beside_central_s_and_goes_with_the_setting(start):
+    """Central keeps asking at its own. Mutation probes: leave `node_url` out of the unchanged check, or out of
+    the release."""
+    def node_url(library):
+        with library.db.transaction() as conn:
+            return conn.execute("SELECT node_url FROM library_connections").fetchone()["node_url"]
+
+    assert node_url(start(**_set())[1]) is None
+    client, library = start(**_set(), **{NODE_URL_VARIABLE: "https://photos.example/"})
+    [row] = client.get(CONNECTIONS, headers=AUTH).json()
+    assert (row["url"], node_url(library)) == (URL + "/api", "https://photos.example/api")
+    assert library.connection_secret(row["connection_ref"]).base_url == URL + "/api"
+    assert node_url(start(**_set())[1]) is None
+    start(**_set(), **{NODE_URL_VARIABLE: "https://photos.example/"})
+    assert node_url(start()[1]) is None
+
+
 def test_the_api_refuses_to_change_or_remove_it_and_still_checks_it(start):
     client, _ = start(**_set())
     [row] = client.get(CONNECTIONS, headers=AUTH).json()
@@ -144,7 +166,10 @@ def test_the_api_refuses_to_change_or_remove_it_and_still_checks_it(start):
      f"{KEY_FILE_VARIABLE} names a file Central cannot read"),
     ({URL_VARIABLE: "ftp://immich.invalid", KEY_VARIABLE: KEY},
      f"{URL_VARIABLE} is not an Immich address"),
-], ids=["url-only", "key-only", "both-keys", "unreadable-file", "bad-url"])
+    ({URL_VARIABLE: URL, KEY_VARIABLE: KEY, NODE_URL_VARIABLE: "photos.example"},
+     f"{NODE_URL_VARIABLE} is not an Immich address"),
+    ({NODE_URL_VARIABLE: URL}, f"{NODE_URL_VARIABLE} is set but {URL_VARIABLE} is not"),
+], ids=["url-only", "key-only", "both-keys", "unreadable-file", "bad-url", "bad-node-url", "node-url-only"])
 def test_a_partial_setting_is_an_error_log_and_central_still_starts(start, caplog, env, names):
     """The log names what is missing or wrong, never the key."""
     caplog.set_level(logging.INFO)

@@ -165,6 +165,19 @@ def test_what_the_setup_is_made_of_is_sent_when_it_changes(house):
     assert house.look() == 1 and decode_own_setup(house.sent[-1]) is None     # no Frame: it holds no key
 
 
+def test_a_node_is_given_its_own_address_for_the_library_when_the_deployment_sets_one(house):
+    """Central's may be a name that only its cluster resolves. Mutation probe: read `url` alone."""
+    library = PgPhotoLibrary(house.registry.db, times=ProcessTransactionClock(house.registry.clock),
+                             queue=RecordingLibraryQueue())
+    library.provision_connection("http://immich.cluster", SecretStr(KEY))
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
+    house.says(ContentStatus())
+    assert house.look() == 1 and decode_own_setup(house.sent[-1]).library.base_url == "http://immich.cluster/api"
+    house.holds()
+    library.provision_connection("http://immich.cluster", SecretStr(KEY), "https://photos.example")
+    assert house.look() == 1 and decode_own_setup(house.sent[-1]).library.base_url == "https://photos.example/api"
+
+
 def test_stopping_takes_it_back(house):
     house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     house.says(ContentStatus())

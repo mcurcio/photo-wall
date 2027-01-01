@@ -158,8 +158,9 @@ class ManagedConnectionCommands(Protocol):
     start. At most one connection is managed (a unique index); the operator commands refuse to
     change or remove it: LibraryRefused("connection_managed", 409)."""
 
-    def provision_connection(self, url: str, key: SecretStr) -> Provision:
-        """Keep the one managed connection at this normalised `url` and `key`. With none managed,
+    def provision_connection(self, url: str, key: SecretStr, node_url: str | None = None) -> Provision:
+        """Keep the one managed connection at this normalised `url` and `key`, and the Nodes' own
+        address for it (`node_url`; None: they use `url`). With none managed,
         adopt an existing connection (Provision's order), keeping its Sources and pools, or
         create one named "Immich". It keeps a chosen name; a name that is still the connection's
         ref (the cut-over's `immich-main`) becomes "Immich" ("Immich 2"… when taken), since the
@@ -171,7 +172,8 @@ class ManagedConnectionCommands(Protocol):
 
     def release_managed_connection(self) -> ConnectionRef | None:
         """The deployment no longer sets a connection: the managed one, if any, loses its mark and
-        becomes an ordinary connection with its address, key, Sources and pools as they were.
+        becomes an ordinary connection with its address, key, Sources and pools as they were; the
+        Nodes' own address goes, since Settings has no place for it.
         Returns its ref, or None when none was managed."""
         ...
 
