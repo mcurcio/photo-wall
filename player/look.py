@@ -5,10 +5,10 @@ The executor decides what a Frame shows (its planning tick); the renderer decide
 evaluating each layer at the time of the frame it draws (its display's frame clock). A layer's
 look is a function of plan time alone (contracts/models.py `fade_share` over the layer's fades, as
 the seam rule below leaves them); `OutputComposition.timebase` maps the renderer's monotonic clock
-onto plan time. A change that follows from time is answered by `next_change` (and every set of seen
-layers a composition will take, by `moments`, which the controller budget is judged at); a change
-that arrives as an event (a new composition, a video's new sample, an edit from Display Host) is the
-renderer's to mark.
+onto plan time. A change that follows from time is answered by `next_change` (the stretch of plan
+time it looks the same in by `still_span`, and every set of seen layers a composition will take, by
+`moments`, which the controller budget is judged at); a change that arrives as an event (a new
+composition, a video's new sample, an edit from Display Host) is the renderer's to mark.
 
 Rule this module owns (one home):
 - **The seam rule** (`_fades`): a Frame never fades between two pictures of one drawn identity
@@ -182,6 +182,28 @@ def next_change(composition: OutputComposition, at: float, expires: float | None
                 if now <= start < end:
                     times.append(start - composition.timebase)
     return min(times, default=None)
+
+
+def still_span(composition: OutputComposition, at: float) -> tuple[float, float] | None:
+    """The stretch of plan time around `at` (monotonic) in which `composition` looks as it does at
+    `at` (its layers' positions aside, which change no picture), its start included and its end not:
+    from the last start or end of a layer or of its fade up to `at`, to the next one, so a show clock
+    that moves is asked against the same stretch. None while a layer of it fades, covered or not. All
+    of time for a still composition (no timebase). Pure."""
+    since, until = -math.inf, math.inf
+    if composition.timebase is None:
+        return since, until
+    now = at + composition.timebase
+    for spans in _fades(composition).values():
+        for start, end in spans:
+            if start <= now < end:
+                return None
+            for edge in (start, end):
+                if edge <= now:
+                    since = max(since, edge)
+                else:
+                    until = min(until, edge)
+    return since, until
 
 
 def fade_end(composition: OutputComposition, at: float) -> float | None:

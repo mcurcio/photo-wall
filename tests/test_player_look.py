@@ -19,7 +19,7 @@ from test_same_picture import jpeg
 from contracts.time import ManualClock
 from player.cache import Cache
 from player.executor import TIMEBASE_TOLERANCE, Executor
-from player.look import handed_over, look, moments, next_change
+from player.look import handed_over, look, moments, next_change, still_span
 from player.rendering import LocalLayer, OutputComposition, PresentationResult
 from player.show_clock import ShowClock
 from player.visibility import visible_now
@@ -233,3 +233,29 @@ def test_a_hand_over_to_a_layer_that_never_hides_fades_the_held_picture_out():
     during = handed_over(incoming, kept, 103.0)
     assert [(local.layer.assignment_id, local.alpha) for local in during.layers] == [("held", 0.5), ("incoming", 0.25)]
     assert handed_over(incoming, kept, 104.0) == incoming
+
+
+@given(st.lists(st.tuples(*[st.integers(0, 8)] * 4), min_size=1, max_size=3), st.integers(0, 40), st.integers(0, 40))
+def test_a_composition_looks_the_same_all_through_its_still_span(plans, now, other):
+    """`still_span` at plan time `now` holds `now`, and every other plan time inside it shows the same
+    alphas; it is none only while a layer fades."""
+    layers = [layer(f"l{index}", start=start, end=start + 2 + length, fade_in=min(fade_in, length) / 2,
+                    fade_out=min(fade_out, length) / 2)
+              for index, (start, length, fade_in, fade_out) in enumerate(plans)]
+    at = composition(*layers, timebase=0.0)
+
+    def alphas(when):
+        return [local.alpha for local in look(at, when).layers]
+
+    span = still_span(at, now / 2)
+    if span is None:
+        assert any(start <= now / 2 < start + each.fade_in or each.end - each.fade_out <= now / 2 < each.end
+                   for each in layers for start in (each.start,))
+        return
+    assert span[0] <= now / 2 < span[1]
+    if span[0] <= other / 2 < span[1]:
+        assert alphas(other / 2) == alphas(now / 2)
+
+
+def test_a_still_compositions_span_is_all_of_time():
+    assert still_span(composition(layer("a"), timebase=None), 5.0) == (-math.inf, math.inf)
