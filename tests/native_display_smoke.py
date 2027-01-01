@@ -225,6 +225,9 @@ from pywayland.client import Display  # noqa: E402
 
 print("PYWAYLAND", pywayland.__version__, PwDiagnosticManagerV1.name,
       PwDiagnosticManagerV1.version, flush=True)
+# A point of the slate's ground on this 640 x 480 Output: above its first line (the product's name,
+# whose letters start near y 31), so no word drawn there can cover it.
+SLATE_GROUND = (40, 12)
 SLATE = (10, 15, 23)  # overlay/render.py slate background (0.04, 0.06, 0.09), opaque
 PROBE_APP = (0x22, 0x33, 0x44)  # native_display_probe.c fill 0xff223344
 
@@ -961,7 +964,7 @@ try:
     output = read_until(lambda e: e["event"] == "output")["output"]
     read_until(lambda e: e["event"] == "diagnostic_presented")
     print("PASS app_absent_private_diagnostic_presentation", flush=True)
-    print("PASS slate_pixel_captured", assert_pixel(40, 40, SLATE), flush=True)
+    print("PASS slate_pixel_captured", assert_pixel(*SLATE_GROUND, SLATE), flush=True)
     print("PASS health_layer_above_slate", await_pixel(*HEALTH, health_over(SLATE), 3), flush=True)
     (root / "wayland-0").chmod(0o666)
     neg = subprocess.run(
@@ -1017,7 +1020,7 @@ try:
     if not any(e["event"] == "diagnostic_presented" for e in events[candidate_at:]):
         read_until(lambda e: e["event"] == "diagnostic_presented")
     print("PASS testing_slate_pixel_captured",
-          assert_pixel(40, 40, TESTING_SLATE, tolerance=1), flush=True)
+          assert_pixel(*SLATE_GROUND, TESTING_SLATE, tolerance=1), flush=True)
     assert not request(
         "handoff", grant_id=grant, handoff_id=str(uuid.uuid4()), buffer_id="weston-0"
     )["accepted"]
@@ -1286,13 +1289,13 @@ try:
     lost = read_until(lambda e: e["event"] == "hold" and not e["holding"], limit=3)
     assert lost["evidence"] is None and lost["output"] == output, lost
     print("PASS a_ground_only_app_loses_the_screen_to_the_slate",
-          await_pixel(40, 40, SLATE, 2, drained=True), flush=True)
+          await_pixel(*SLATE_GROUND, SLATE, 2, drained=True), flush=True)
     quiet = time.monotonic() + 6.5          # past LEASE_MS: its ping answers keep the grant
     while time.monotonic() < quiet:
         time.sleep(0.25)
         drain()
     assert not any(e["event"] == "invalidated" for e in events[hold_from:]), events[-12:]
-    assert_pixel(40, 40, SLATE)
+    assert_pixel(*SLATE_GROUND, SLATE)
     print("PASS an_app_answering_pings_keeps_its_grant_under_the_slate", flush=True)
     assert request("picture", operations=OPERATIONS, brightness="", drawing=True)["accepted"]
     back = read_until(lambda e: e["event"] == "hold" and e["holding"], limit=3)
