@@ -1,4 +1,4 @@
-"""Media work over HTTP (decision 0068): `POST /v1/picture`, one answer a connection. The connection is the work:
+"""Media work over HTTP (decision 0069): `POST /v1/picture`, one answer a connection. The connection is the work:
 whoever hangs up stops it, and nothing is kept for them. With a `key`, only who sends it is heard;
 `GET /healthz` says to anyone that the program runs."""
 from __future__ import annotations

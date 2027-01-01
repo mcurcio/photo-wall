@@ -1,4 +1,4 @@
-"""Media work (decision 0068): one thing made of one of the library's photos, for whoever asks. It knows the library
+"""Media work (decision 0069): one thing made of one of the library's photos, for whoever asks. It knows the library
 and the picture, and never a Scene, a queue or a Frame's name, and it keeps nothing that cannot be made again.
 
 | Part | Knows | Never |

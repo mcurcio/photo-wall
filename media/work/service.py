@@ -1,4 +1,4 @@
-"""Media work as a service of its own (decision 0068): `python -m media.work.service`. It needs the photo library and
+"""Media work as a service of its own (decision 0069): `python -m media.work.service`. It needs the photo library and
 nothing of Central's: no database, no message bus, no disk. Several may stand behind one address.
 
 | Variable | Holds |

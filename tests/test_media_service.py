@@ -1,4 +1,4 @@
-"""The media service (decision 0068): what Central offers the Nodes, and the service's own program."""
+"""The media service (decision 0069): what Central offers the Nodes, and the service's own program."""
 from __future__ import annotations
 
 import asyncio

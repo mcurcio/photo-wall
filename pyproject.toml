@@ -473,7 +473,7 @@ layers = ["runner | workshop", "content", "files | server", "shelf", "programme 
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-# Decision 0068: one program, on a Pi or as a service. It knows a photo, the library's client and pixels, never who
+# Decision 0069: one program, on a Pi or as a service. It knows a photo, the library's client and pixels, never who
 # asks, what it is for, or where it runs; only the service's own entry reads a deployment's settings.
 name = "Media work knows neither a queue nor Central's stores"
 type = "forbidden"

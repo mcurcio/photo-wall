@@ -1,5 +1,5 @@
 <!-- page-kind: knowledge -->
-# 0068 — Media work, on the Pi or anywhere
+# 0069 — Media work, on the Pi or anywhere
 
 **Date:** 2027-01-01 · **Page kind:** knowledge · **Status:** the first piece of work, a photo's picture, is built; not run on a real Pi. **Layer:** module. **Changes:** how [0067](0067-a-node-plays-its-own-queue.md)'s `making` gets its file, and [0063](0063-a-pi-keeps-a-show-of-its-own.md)'s choice of Immich's preview copy.
 

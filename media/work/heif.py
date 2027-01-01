@@ -1,4 +1,4 @@
-"""HEIC and HEIF read with the system's libheif, for Pillow (decision 0068). A Pi has Debian's libheif and no Python
+"""HEIC and HEIF read with the system's libheif, for Pillow (decision 0069). A Pi has Debian's libheif and no Python
 binding of it; the calls below are its stable C interface (libheif/heif.h). One image a file, its first."""
 from __future__ import annotations
 
