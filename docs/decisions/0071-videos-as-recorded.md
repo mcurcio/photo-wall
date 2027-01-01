@@ -44,10 +44,10 @@ The queue, the Player and the service are as they were.
 1. **The Pi first.** A service is asked only for what the Pi said has to be converted, so giving a Node one never changes how a video it can play gets there.
 2. **One rule for what a Pi plays:** the profile and the check of 0045. Content adds what a file must be for its tables to be trusted: one plain HEVC video, upright, shown from start to end, of ordinary colour. Anything it has not seen before counts as "has to be converted".
 3. **The owner's original never reaches a Player,** as in 0045: only its pictures do. Sound, place, time and the phone's own notes stay behind.
-4. **A clip is not kept.** The Pi remembers the tables it wrote for the last 32, a few hundred kB each at most. After a restart they are gone: a clip that the Player then asks for is made again, a minute later at the earliest, and photos go on.
-5. **A video that has to be converted is told from about a hundred kB of it,** and is not asked about again until the Node starts again.
+4. **A clip is not kept.** The Pi remembers the tables it wrote for the last 32, about 300 kB each at most. After a restart they are gone: a clip that the Player then asks for is made again, a minute later at the earliest, and photos go on. So is one the library no longer has, which then ends as `gone`.
+5. **A video that has to be converted is told from about a hundred kB of it,** and the Pi does not look again until the Node starts again. After three in a row the Node's own picks wait a minute each; what a person asks for does not.
 
-Without a service a Node picks videos too, from now on. Those it cannot play are dropped, and after three in a row it looks at one more a minute. One that a person asked for stays, and says `needs-a-media-service`.
+Without a service a Node picks videos too, from now on. Those it cannot play are dropped. One that a person asked for stays, and says `needs-a-media-service`. Of a source of videos alone that brings only such, it says that none was found, and goes on looking.
 
 ## Costs and limits
 
@@ -55,6 +55,8 @@ Without a service a Node picks videos too, from now on. Those it cannot play are
 - **Each such clip comes from Immich twice:** once for its digest, which the Player checks, and once to be played. Nothing is stored in return.
 - **Immich must answer ranges,** as it does for its own web player. Behind a server that does not, every video is left to the service.
 - **Parsing is ours,** not a library's: about 500 lines, held against ffmpeg's reading of a dozen kinds of file, and against thousands of damaged ones. No library here reads these tables without bringing a decoder along. What it reads it only measures and copies.
+- **Text inside the pictures stays,** as with 0045's repackaging: a stream can carry notes of its encoder between pictures. No phone is known to put a place there.
+- **A source of videos alone is looked through at a video a minute** when none suits: a large one takes days, and starts again with the Node.
 - **A damaged picture is not noticed** before the Player meets it; the conversion would have refused it.
-- **Without a service, "needs a media service" is also said of a video nothing could convert.** The Pi cannot tell.
+- **Without a service, "needs a media service" is also said of a video nothing could convert.** HDR is one: the Pi does not tell the cases apart.
 - **Converting on the Pi** is still open ([0070](0070-videos-in-the-queue.md)): it waits for a measurement on a Pi.

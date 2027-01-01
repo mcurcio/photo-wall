@@ -16,6 +16,8 @@ from central.photo_library.own_show import OwnFrame, OwnLibrary, OwnShowSetup
 from central.wall_plan.fit import FitTarget
 from central.wall_plan.fit_settings import FitSettings
 from media.immich import ImmichClient
+from media.work.clip import Clip
+from media.work.model import NotDone
 
 LANDSCAPE, PORTRAIT = (1920, 1080), (1080, 1920)
 
@@ -79,6 +81,17 @@ class HomeImmich(Library):
         return ImmichClient.for_connection(secret, transport=httpx.MockTransport(self.handle))
 
 
+class Nobody:
+    """`Clips` of a Pi without a service, in a library with no video that plays as it was recorded."""
+
+    async def clip(self, wanted) -> Clip:
+        raise NotDone("unreadable")
+
+    async def file(self, sha256: str):
+        raise NotDone("gone")
+        yield b""
+
+
 def preview(name: str) -> bytes:
     """A small landscape JPEG of its own for each photo."""
     colour = hash(name)
@@ -99,4 +112,4 @@ def photos(*numbers: int, **changes) -> list[dict]:
             for number in numbers]
 
 
-__all__ = ["LANDSCAPE", "PORTRAIT", "HomeImmich", "face", "frame", "photos", "preview", "query", "ref", "setup"]
+__all__ = ["LANDSCAPE", "PORTRAIT", "HomeImmich", "Nobody", "face", "frame", "photos", "preview", "query", "ref", "setup"]

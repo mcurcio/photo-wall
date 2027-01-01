@@ -4,6 +4,7 @@ stay in the library, and pass through each time the clip is fetched. So it holds
 video that has to be converted costs a small part of its file to find out."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import logging
@@ -13,6 +14,7 @@ from typing import Final, NamedTuple, Protocol
 from central.photo_library.model import LibraryAsset
 from contracts.playback_profile import PI_5
 from media.library_client import LibraryUnavailable
+from media.limits import LENGTHS_AGREE
 from media.models import MediaError
 from media.video_check import mismatches
 from media.work.clip import Clip, ClipWanted
@@ -25,13 +27,13 @@ LOOKS: Final = 32
 """After so many boxes before its tables a file is left alone; each can cost a request."""
 LOOK_BYTES: Final = 32 * 1024
 KEPT: Final = 32
-"""How many clips' tables it holds, each at most a few hundred kB: more than wait at once."""
+"""How many clips' tables it holds, each at most about 300 kB: more than wait at once."""
 TOLD: Final = 10_000
-LENGTHS_AGREE: Final = .15
-"""Seconds between the library's word on a video's length and the file's; as media/prepare.py has it."""
+READ_SECONDS: Final = 300
+"""The longest one video's pictures may take: others wait behind it."""
 
 
-class Originals(Protocol):
+class OriginalParts(Protocol):
     """The library (media/immich.py `ImmichClient`)."""
 
     async def unchanged(self, asset: LibraryAsset) -> None: ...
@@ -50,7 +52,7 @@ class AsRecorded:
     """`Clips`; NotDone("unreadable") for a video that has to be converted. `library`: opens it; None when there is
     none."""
 
-    def __init__(self, library: Callable[[], Originals | None]) -> None:
+    def __init__(self, library: Callable[[], OriginalParts | None]) -> None:
         self._library = library
         self._made: dict[str, _Made] = {}                      # by asset, the longest unused first
         self._not: dict[str, None] = {}                        # the assets that have to be converted
@@ -62,10 +64,10 @@ class AsRecorded:
         if (made := self._made.pop(asset, None)) is None:
             try:
                 made = await self._read(wanted.video)
-            except NotDone as no:
-                if no.reason == "unreadable":
-                    self._not = dict.fromkeys([*self._not, asset][-TOLD:])
-                raise
+            except NotPlain as no:
+                log.info("media work: a video to be converted: %s", no)
+                self._not = dict.fromkeys([*self._not, asset][-TOLD:])
+                raise NotDone("unreadable") from None
         self._made[asset] = made
         for oldest in list(self._made)[:-KEPT]:
             del self._made[oldest]
@@ -75,35 +77,44 @@ class AsRecorded:
         made = next((made for made in self._made.values() if made.clip.sha256 == sha256), None)
         if made is None:
             raise NotDone("gone")
-        async with self._opened() as library, contextlib.aclosing(_bytes(library, made.video, made.recorded)) as parts:
-            async for part in parts:
-                yield part
+        try:
+            async with self._opened() as library, contextlib.aclosing(_bytes(library, made.video, made.recorded)) as parts:
+                async for part in parts:
+                    yield part
+        except NotDone as no:
+            if no.reason not in ("gone", "unreadable"):
+                raise
+            self._made.pop(made.video.asset_id, None)          # the library has it no more: whoever asks again is told so
+            raise NotDone("gone") from None
 
     async def _read(self, video: LibraryAsset) -> _Made:
+        """NotPlain for one that has to be converted; NotDone."""
         if video.edited:
-            raise NotDone("unreadable")
+            raise NotPlain("edited")
         async with self._opened() as library:
-            await library.unchanged(video)
             try:
-                found = recorded(*await _tables(library, video))
-            except NotPlain as no:
-                log.info("media work: a video to be converted: %s", no)
-                raise NotDone("unreadable") from None
+                await library.unchanged(video)
+            except MediaError as error:
+                raise NotDone("gone" if (reason := last_word(error)) == "unreadable" else reason) from None
+            found = recorded(*await _tables(library, video))
             because = mismatches(found.facts, PI_5, size_bytes=found.size, keyframe_gap=found.keyframe_gap)
             if because or video.duration is None or abs(found.facts.duration - video.duration) > LENGTHS_AGREE or (
-                    found.parts[-1][1] - found.parts[0][0] > 2 * PI_5.max_bytes):
-                log.info("media work: a video to be converted: %s", ", ".join(because) or "not as the library has it")
-                raise NotDone("unreadable")
+                    found.marks[-1] - found.marks[0] > 2 * PI_5.max_bytes):
+                raise NotPlain(", ".join(because) or "not as the library has it")
             digest = hashlib.sha256()
-            async with contextlib.aclosing(_bytes(library, video, found)) as parts:
+            async with asyncio.timeout(READ_SECONDS), contextlib.aclosing(_bytes(library, video, found)) as parts:
                 async for part in parts:
                     digest.update(part)
         log.info("media work: a clip of %.0f s as it was recorded", found.facts.duration)
-        return _Made(video, found, Clip(sha256=digest.hexdigest(), size=found.size, width=found.facts.width,
-                                        height=found.facts.height, duration=found.facts.duration))
+        try:
+            clip = Clip(sha256=digest.hexdigest(), size=found.size, width=found.facts.width, height=found.facts.height,
+                        duration=found.facts.duration)
+        except ValueError:
+            raise NotPlain("no clip") from None
+        return _Made(video, found, clip)
 
     @contextlib.asynccontextmanager
-    async def _opened(self) -> AsyncGenerator[Originals, None]:
+    async def _opened(self) -> AsyncGenerator[OriginalParts, None]:
         library = self._library()
         if library is None:
             raise NotDone("library-away")
@@ -111,14 +122,14 @@ class AsRecorded:
             yield library
         except MediaError as error:
             raise NotDone(last_word(error)) from None
-        except LibraryUnavailable:
+        except (LibraryUnavailable, TimeoutError):
             raise NotDone("library-away") from None
         finally:
             with contextlib.suppress(Exception):
                 await library.close()
 
 
-async def _tables(library: Originals, video: LibraryAsset) -> tuple[bytes, int]:
+async def _tables(library: OriginalParts, video: LibraryAsset) -> tuple[bytes, int]:
     """What the file's `moov` box holds, and the file's size. A phone writes it last, after the pictures."""
     at = start = 0
     near, whole = await library.original_part(video, 0, LOOK_BYTES)
@@ -141,12 +152,12 @@ async def _tables(library: Originals, video: LibraryAsset) -> tuple[bytes, int]:
     raise NotPlain("no tables")
 
 
-async def _bytes(library: Originals, video: LibraryAsset, found: Recorded) -> AsyncGenerator[bytes, None]:
+async def _bytes(library: OriginalParts, video: LibraryAsset, found: Recorded) -> AsyncGenerator[bytes, None]:
     """The clip: what the library sends between the first picture and the last, less the sound in between. Nothing is
     said before the library has answered."""
-    at, parts, said = found.parts[0][0], iter(found.parts), False
+    at, parts, said = found.marks[0], found.parts(), False
     start, stop = next(parts)
-    async with contextlib.aclosing(library.original_bytes(video, at, found.parts[-1][1])) as chunks:
+    async with contextlib.aclosing(library.original_bytes(video, at, found.marks[-1])) as chunks:
         async for chunk in chunks:
             if not said:
                 yield found.header
@@ -161,4 +172,4 @@ async def _bytes(library: Originals, video: LibraryAsset, found: Recorded) -> As
             at = end
 
 
-__all__ = ["AsRecorded", "Originals"]
+__all__ = ["AsRecorded", "OriginalParts"]

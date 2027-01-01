@@ -21,12 +21,13 @@ log = logging.getLogger(__name__)
 AGAIN: Final[tuple[float, ...]] = (60, 300, 900)
 """Seconds before a video is asked for again that was not made for now: after once, twice, and so on."""
 REFUSED_IN_A_ROW: Final = 3
-"""After so many that nothing can be made of, each next one waits AGAIN's first: a service fetches every one whole to
-find out, and a library can be full of them."""
+"""After so many that nothing can be made of, each next pick of the Node's waits AGAIN's first: a service fetches every
+one whole to find out, and a library can be full of them. What a person asks for never waits for that."""
 
 ClipsOf = Callable[[MediaService | None], Clips]
 """Who makes clips for a Node with this media service, or with none."""
-Resting = Callable[[MediaService | None, LibraryAsset], bool]
+Resting = Callable[[MediaService | None, LibraryAsset, bool], bool]
+"""Whether a video is not to be asked for now; the last: whether the Node picked it itself."""
 
 
 class OwnFirst:
@@ -40,24 +41,27 @@ class OwnFirst:
         try:
             return await self._own.clip(wanted)
         except NotDone as no:
-            if no.reason != "unreadable" or self._service is None:
+            if no.reason == "gone" or self._service is None:
                 raise
         return await self._service.clip(wanted)
 
     async def file(self, sha256: str) -> AsyncGenerator[bytes, None]:
-        makers = [maker for maker in (self._own, self._service) if maker is not None]
-        for maker in makers:
+        """"gone" also while the service, which may have it, does not say: the Pi may make it again meanwhile."""
+        for maker in (self._own, self._service):
+            if maker is None:
+                continue
             async with contextlib.aclosing(maker.file(sha256)) as parts:
                 try:
                     first = await anext(parts)
                 except NotDone as no:
-                    if no.reason != "gone" or maker is makers[-1]:
+                    if maker is self._own and no.reason != "gone":
                         raise
                     continue
                 yield first
                 async for part in parts:
                     yield part
                 return
+        raise NotDone("gone")
 
 
 class Wanting(Protocol):
@@ -91,6 +95,12 @@ class ClipLine:
     def __init__(self, of: ClipsOf) -> None:
         self._of, self._news = of, asyncio.Event()
         self._rests: dict[str, _Rest] = {}                     # by asset
+        self._refused, self._picks_from = 0, 0.
+
+    @property
+    def finds_nothing(self) -> bool:
+        """The last few videos were all such that nothing can be made of them."""
+        return self._refused >= REFUSED_IN_A_ROW
 
     def changed(self) -> None:
         self._news.set()
@@ -103,7 +113,6 @@ class ClipLine:
 
     async def run(self, wanting: Wanting) -> None:
         """For as long as the program runs."""
-        refused = 0
         while True:
             self._news.clear()
             self._rests = {asset: rest for asset, rest in self._rests.items() if wanting.still_wants(rest.service, rest.video)}
@@ -119,7 +128,7 @@ class ClipLine:
                     await asyncio.wait((making, news), return_when=asyncio.FIRST_COMPLETED)
                     news.cancel()
                     self._news.clear()
-                if not making.done():
+                if not making.done() or not wanting.still_wants(service, video):
                     continue
                 clip = making.result()
             except NotDone as no:
@@ -127,24 +136,29 @@ class ClipLine:
                 if no.reason not in ("gone", "unreadable"):
                     self.failed(service, video)
                     continue
+                self._refused += 1
+                if self.finds_nothing:
+                    self._picks_from = _now() + AGAIN[0]
                 wanting.clip_refused(video, gone=no.reason == "gone")
-                refused += 1
-                if refused >= REFUSED_IN_A_ROW:
-                    await asyncio.sleep(AGAIN[0])
                 continue
             finally:
                 making.cancel()
-            refused = 0
+                if making.done() and not making.cancelled():
+                    making.exception()                         # what nobody waited for any more is nobody's surprise
+            self._refused = 0
             self._rests.pop(video.asset_id, None)
             wanting.clip_made(video, variant_of(video, clip))
 
-    def _is_resting(self, service: MediaService | None, video: LibraryAsset) -> bool:
+    def _is_resting(self, service: MediaService | None, video: LibraryAsset, picked: bool) -> bool:
+        if picked and _now() < self._picks_from:
+            return True
         rest = self._rests.get(video.asset_id)
         return rest is not None and rest.service == service and _now() < rest.until
 
     async def _news_or_rested(self) -> None:
         now = _now()
-        ends = min((rest.until - now for rest in self._rests.values() if rest.until > now), default=None)
+        ends = min((until - now for until in (self._picks_from, *(rest.until for rest in self._rests.values()))
+                    if until > now), default=None)
         try:
             async with asyncio.timeout(ends):
                 await self._news.wait()

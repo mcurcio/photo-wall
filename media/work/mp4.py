@@ -5,6 +5,7 @@ It takes what phones and cameras write, one plain HEVC video from its start to i
 from __future__ import annotations
 
 import struct
+from array import array
 from bisect import bisect_right
 from collections.abc import Iterator
 from itertools import accumulate, pairwise
@@ -17,7 +18,10 @@ TABLES_BYTES: Final = 4 * 1024**2
 """The most a file's tables may weigh; a phone's five minutes take under one."""
 PICTURES_MAX: Final = 20_000
 _ROWS: Final = 1 << 20
+_BOXES: Final = 256
+"""The most boxes in one; a file of a phone has a few dozen."""
 _AGREES: Final = .05                                          # seconds
+_WAITS: Final = .15                                          # seconds
 _UPRIGHT: Final = struct.pack(">9i", 1 << 16, 0, 0, 0, 1 << 16, 0, 0, 0, 1 << 30)
 _BT709: Final = 1
 _SETS: Final = (32, 33, 34)                                   # the units a decoder needs first: video, sequence, picture
@@ -37,16 +41,19 @@ class Box(NamedTuple):
 
 
 class Recorded(NamedTuple):
-    """`header`: what goes before the pictures in the clean file. `parts`: where the pictures are in the one it was
-    read from, as (start, stop), in order."""
+    """`header`: what goes before the pictures in the clean file. `marks`: where each stretch of pictures starts and
+    stops in the one it was read from, in order, one after the other: there can be one a picture."""
     facts: VideoFacts
     keyframe_gap: float
     header: bytes
-    parts: tuple[tuple[int, int], ...]
+    marks: array[int]
 
     @property
     def size(self) -> int:
-        return len(self.header) + sum(stop - start for start, stop in self.parts)
+        return len(self.header) + sum(stop - start for start, stop in self.parts())
+
+    def parts(self) -> Iterator[tuple[int, int]]:
+        return zip(self.marks[::2], self.marks[1::2], strict=True)
 
 
 def box_at(head: bytes, at: int, end: int) -> Box:
@@ -107,22 +114,24 @@ def _recorded(tables: memoryview, file_bytes: int) -> Recorded:
         raise NotPlain("no length")
     lift = max(0, -min(later))
     later = [each + lift for each in later]
-    first = min(begin + each for begin, each in zip(begins, later, strict=False))
+    shown = [begin + each for begin, each in zip(begins, later, strict=False)]
+    if (first := min(shown)) + ticks <= max(shown):
+        raise NotPlain("out of time")
     _whole(track, _after_times(movie.one(b"mvhd")), scale, first - lift, ticks)
 
     described = _described(table.one(b"stsd"))
     stream = described.stream
-    parts, chunks = _parts(table, sizes, file_bytes)
+    marks, chunks = _parts(table, sizes, file_bytes)
     upright = bytes(_matrix(track.one(b"tkhd"), 40)) == bytes(_matrix(movie.one(b"mvhd"), 36)) == _UPRIGHT
     duration = ticks / scale
     facts = VideoFacts(
         codec="hevc", codec_profile=_NAMES.get(stream.profile, "other"), level=stream.level,
         pixel_format="yuv420p" if (stream.chroma, stream.depth) == (1, 8) else "other",
         full_range=stream.full_range or described.full_range, width=stream.width, height=stream.height,
-        sar=described.sar or stream.sar, orientation=1 if upright else 0, fps=count / duration, duration=duration)
+        sar=described.sar or _shape(track.one(b"tkhd"), stream) or stream.sar, orientation=1 if upright else 0, fps=count / duration, duration=duration)
     gap = max((b - a) / scale for a, b in pairwise([*(begins[key] for key in keys), ticks]))
     header = _header(stream, described.sets, scale, ticks, first, spans, later, keys, sizes, chunks)
-    return Recorded(facts, gap, header, parts)
+    return Recorded(facts, gap, header, marks)
 
 
 # Reading --------------------------------------------------------------------------------------------------------------
@@ -153,10 +162,13 @@ class _Holder:
 
 
 def _boxes(data: memoryview, at: int) -> Iterator[Box]:
-    while len(data) - at >= 8:                                 # QuickTime may end a list with four zero bytes
+    for _ in range(_BOXES):
+        if len(data) - at < 8:                                 # QuickTime may end a list with four zero bytes
+            return
         box = box_at(bytes(data[at:at + 16]), at, len(data))
         yield box
         at = box.end
+    raise NotPlain("long")
 
 
 def _after_times(head: memoryview) -> int:
@@ -170,6 +182,15 @@ def _matrix(head: memoryview, at: int) -> memoryview:
     if len(head) < at + 36:
         raise NotPlain("short")
     return head[at:at + 36]
+
+
+def _shape(head: memoryview, stream: Stream) -> float | None:
+    """The pixels' shape, where only the size the track is shown at tells it; None: it tells none."""
+    wide, high = struct.unpack_from(">II", head, 88 if head[0] == 1 else 76)
+    if not (wide and high):
+        return None
+    shape = wide * stream.height / (high * stream.width)
+    return None if abs(shape - 1) < .01 else float(shape)
 
 
 def _numbers(table: memoryview, kind: str, each: int = 1) -> tuple[int, ...]:
@@ -216,10 +237,13 @@ def _whole(track: _Holder, movie_scale: int, scale: int, first: int, ticks: int)
     if not track.has(b"edts"):
         return
     edits = track.inside(b"edts").one(b"elst")
-    [count] = struct.unpack_from(">I", edits, 4)
-    if count != 1:
+    [count], row = struct.unpack_from(">I", edits, 4), ">QqI" if edits[0] == 1 else ">IiI"
+    each = [struct.unpack_from(row, edits, 8 + index * struct.calcsize(row)) for index in range(min(count, 3))]
+    if len(each) == 2 and each[0][1] == -1 and each[0][0] / movie_scale <= _WAITS:
+        del each[0]                                            # the sound began a moment before the picture
+    if len(each) != 1:
         raise NotPlain("cut")
-    length, at, pace = struct.unpack_from(">QqI" if edits[0] == 1 else ">IiI", edits, 8)
+    [(length, at, pace)] = each
     if pace != 1 << 16 or not (at == 0 or abs(at - first) / scale <= _AGREES) or (
             length and abs(length / movie_scale - ticks / scale) > _AGREES):
         raise NotPlain("cut")
@@ -242,6 +266,8 @@ def _described(descriptions: memoryview) -> _Described:
     if held.kinds() - _PLAIN:
         raise NotPlain("more than a plain video")
     sets, stream = _decoder(held.one(b"hvcC"))
+    if min(stream.width, stream.height) < 1:
+        raise NotPlain("no size")
     if struct.unpack_from(">HH", entry, 24) != (stream.width, stream.height) or not stream.from_corner:
         raise NotPlain("cropped")
     if any(field[0] != 1 for field in held.all(b"fiel")):
@@ -286,7 +312,7 @@ def _decoder(config: memoryview) -> tuple[bytes, Stream]:
     return bytes(config[:22]) + bytes([len(kept)]) + b"".join(kept), stream
 
 
-def _parts(table: _Holder, sizes: list[int], file_bytes: int) -> tuple[tuple[tuple[int, int], ...], list[int]]:
+def _parts(table: _Holder, sizes: list[int], file_bytes: int) -> tuple[array[int], list[int]]:
     """Where the pictures are; and how many each stretch of them holds."""
     starts = _numbers(table.one(b"stco"), "I") if table.has(b"stco") else _numbers(table.one(b"co64"), "Q")
     rows = list(zip(*[iter(_numbers(table.one(b"stsc"), "I", 3))] * 3, strict=True))
@@ -294,22 +320,21 @@ def _parts(table: _Holder, sizes: list[int], file_bytes: int) -> tuple[tuple[tup
     if not rows or from_chunk[0] != 0 or any(not a < b for a, b in pairwise(from_chunk)) or any(
             row[2] != 1 for row in rows) or len(starts) > len(sizes):
         raise NotPlain("chunks")
-    parts: list[tuple[int, int]] = []
-    chunks, done = [], 0
+    marks, chunks, done = array("Q"), [], 0
     for index, start in enumerate(starts):
         held = rows[bisect_right(from_chunk, index) - 1][1]
         stop = start + sum(sizes[done:done + held])
-        if not held or done + held > len(sizes) or stop > file_bytes or (parts and start < parts[-1][1]):
+        if not held or done + held > len(sizes) or stop > file_bytes or (marks and start < marks[-1]):
             raise NotPlain("chunks")
-        if parts and parts[-1][1] == start:
-            parts[-1] = parts[-1][0], stop
+        if marks and marks[-1] == start:
+            marks[-1] = stop
         else:
-            parts.append((start, stop))
+            marks.extend((start, stop))
         chunks.append(held)
         done += held
     if done != len(sizes):
         raise NotPlain("chunks")
-    return tuple(parts), chunks
+    return marks, chunks
 
 
 # Writing --------------------------------------------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+import media.work.mp4
 from central.photo_library.model import ConnectionSecret, LibraryAsset
 from media.immich import ImmichClient
 from media.models import MediaError
@@ -151,7 +152,7 @@ def test_the_clean_file_holds_the_same_pictures_and_neither_sound_nor_place():
     clip, data = made(Shelf(source))
     def held(file: bytes) -> tuple[object, bytes]:
         found = recorded(file[file.index(b"moov") + 4:], len(file))
-        return found.facts, b"".join(file[start:stop] for start, stop in found.parts)
+        return found.facts, b"".join(file[start:stop] for start, stop in found.parts())
     assert held(data) == held(source) and (clip.width, clip.height, clip.duration) == (160, 120, 2)
     assert any(place in source for place in PLACE) and not any(place in data for place in PLACE) and b"mp4a" not in data
 
@@ -199,11 +200,92 @@ def test_a_damaged_file_is_refused_whatever_is_wrong_with_it():
             found = recorded(bytes(broken[:chance.choice((len(broken), where))]), len(data))
         except NotPlain:
             continue
-        assert all(0 <= start < stop <= len(data) for start, stop in found.parts)
+        assert all(0 <= start < stop <= len(data) for start, stop in found.parts())
+
+
+def test_a_video_of_no_size_is_left_for_a_conversion(monkeypatch):
+    """Mutation probe: let it through to the clip, which refuses it with another error."""
+    plain = media.work.mp4.stream_of
+    monkeypatch.setattr(media.work.mp4, "stream_of", lambda unit: plain(unit)._replace(width=0, height=0))
+    with pytest.raises(NotDone) as no:
+        made(Shelf(PLAIN.read_bytes().replace(struct.pack(">HH", 160, 120), bytes(4))))
+    assert no.value.reason == "unreadable"
+
+
+def tables() -> tuple[bytes, int]:
+    data = PLAIN.read_bytes()
+    return data[data.index(b"moov") + 4:], len(data)
+
+
+def test_the_shape_of_the_pixels_is_also_told_by_the_size_a_track_is_shown_at():
+    held, whole = tables()
+    shown = struct.pack(">II", 160 << 16, 120 << 16)
+    assert shown in held
+    held = held.replace(b"pasp", b"btrt").replace(shown, struct.pack(">II", 120 << 16, 120 << 16))
+    assert recorded(held, whole).facts.sar == pytest.approx(.75)
+
+
+def test_a_file_full_of_boxes_or_with_a_picture_out_of_time_is_refused():
+    held, whole = tables()
+    with pytest.raises(NotPlain, match="long"):
+        recorded(held + b"\0\0\0\x08free" * 1000, whole)
+    at = held.index(b"ctts") + 12
+    with pytest.raises(NotPlain, match="out of time"):
+        recorded(held[:at + 4] + struct.pack(">I", 1 << 30) + held[at + 8:], whole)
+
+
+@pytest.mark.parametrize("waits, taken", [(100, True), (400, False)])
+def test_a_picture_that_begins_just_after_the_sound_is_no_cut(waits, taken):
+    """Milliseconds."""
+    held, whole = tables()
+    at = held.index(b"edts") - 4
+    size = int.from_bytes(held[at:at + 4])
+    [length, start, pace] = struct.unpack_from(">IiI", held, at + 24)
+    edits = struct.pack(">I4sI4sIIIiIIiI", 48, b"edts", 40, b"elst", 0, 2, waits, -1, 1 << 16, length, start, pace)
+    held = held[:at] + edits + held[at + size:]
+    grown = len(edits) - size
+    track = held.rindex(b"trak", 0, at) - 4
+    held = held[:track] + struct.pack(">I", int.from_bytes(held[track:track + 4]) + grown) + held[track + 4:]
+    if taken:
+        assert recorded(held, whole).facts.duration == 2
+    else:
+        with pytest.raises(NotPlain, match="cut"):
+            recorded(held, whole)
+
+
+@pytest.mark.parametrize("error", [MediaError("asset_missing"), MediaError("asset_unavailable")])
+def test_a_clip_whose_video_left_the_library_is_gone_and_is_not_remembered(error):
+    library = Shelf(PLAIN.read_bytes())
+
+    async def check():
+        maker, wanted = AsRecorded(library), ClipWanted(video=video())
+        clip = await maker.clip(wanted)
+        library.error = error
+        for asked in (anext(maker.file(clip.sha256)), maker.clip(wanted)):
+            with pytest.raises(NotDone) as no:
+                await asked
+            assert no.value.reason == "gone"
+    asyncio.run(check())
+
+
+def test_a_library_that_gave_no_ranges_for_a_while_is_asked_again():
+    library = Shelf(PLAIN.read_bytes())
+
+    async def check():
+        maker, wanted, part = AsRecorded(library), ClipWanted(video=video()), library.original_part
+
+        async def no_ranges(*_):
+            raise MediaError("range_refused", "incompatible")
+        library.original_part = no_ranges
+        with pytest.raises(NotDone):
+            await maker.clip(wanted)
+        library.original_part = part
+        assert await maker.clip(wanted)
+    asyncio.run(check())
 
 
 @pytest.mark.parametrize("error, reason", [(MediaError("asset_changed", "incompatible"), "gone"), (MediaError("upstream_timeout"), "library-away"),
-                                           (MediaError("range_refused", "incompatible"), "unreadable"), (MediaError("asset_integrity"), "lost")])
+                                           (MediaError("asset_permission", "permission"), "library-away"), (MediaError("upstream_unavailable"), "library-away")])
 def test_what_stands_in_the_way_is_told_in_the_works_own_words(error, reason):
     library = Shelf(b"")
     library.error = error

@@ -1,5 +1,5 @@
 """Whether a video already is what the Pi plays (decision 0045): the check that decides between
-repackaging it (its pictures untouched) and converting it. Pure; `media/prepare.py` reads the
+repackaging it (its pictures untouched) and converting it. Pure; `media/prepare.py` and, on a Pi, `media/work/mp4.py` read the
 facts and refuses what cannot be shown at all (HDR, damage, over a limit) before asking.
 """
 
@@ -33,7 +33,7 @@ class Mismatch(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class VideoFacts:
-    """One video file as ffprobe reads it."""
+    """One video file, in ffprobe's words."""
 
     codec: str
     codec_profile: str

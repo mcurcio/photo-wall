@@ -80,13 +80,14 @@ class Shelf(Model):
         """How many photos and videos there are to show."""
         return len({made.variant.sha256 for made in self.made.values() if isinstance(made, Made)})
 
-    def next_coming(self, queue: Queue, choice: str, resting: Callable[[LibraryAsset], bool]) -> LibraryAsset | None:
+    def next_coming(self, queue: Queue, choice: str, resting: Callable[[LibraryAsset, bool], bool]) -> LibraryAsset | None:
         """The first video whose clip is wanted, and not in `resting`; not one that was picked for another choice, nor
         one with AHEAD clips made in front of it: a media service keeps only so many."""
         ready = 0
         for item in queue.waiting:
             made = self.made.get(item.id)
-            if isinstance(made, Coming) and item.choice in (None, choice) and not resting(made.video):
+            if isinstance(made, Coming) and item.choice in (None, choice) and not resting(
+                    made.video, item.choice is not None):
                 return made.video
             ready += isinstance(made, Made) and made.video is not None
             if ready >= AHEAD:

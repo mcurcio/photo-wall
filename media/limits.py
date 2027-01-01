@@ -12,6 +12,8 @@ from contracts.models import Model, Positive
 # The Pillow decoders of STILL_MEDIA_TYPES (central/photo_library/policy.py). HEIF needs pillow-heif's
 # opener registered, which media/prepare.py does.
 STILL_FORMATS: Final = ("JPEG", "PNG", "WEBP", "HEIF", "AVIF")
+LENGTHS_AGREE: Final = .15
+"""Seconds between a video's length as the library says it and as its file does; further apart, they are not one video."""
 
 
 class PreparationLimits(Model):

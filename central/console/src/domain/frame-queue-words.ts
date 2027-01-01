@@ -80,7 +80,7 @@ const WHY = { gone: "it is gone from the photo library", "not-a-photo": "it is n
 function readyWords(item: QueueItem): string | null {
   switch (item.ready) {
     case "yes": case "waiting": return null;
-    case "working": return item.plays === null ? "Getting ready" : "Being converted, which takes minutes";
+    case "working": return item.plays === null ? "Getting ready" : "Getting ready, which can take minutes";
     case "cannot": return `Can't be shown${item.why === null ? "" : `: ${WHY[item.why]}`}`;
   }
 }
