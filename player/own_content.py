@@ -1,0 +1,86 @@
+"""What this Pi's Content states and holds for the Player (decision 0063): the own shows followed on the
+Node's bus, and their photos read from Content on this machine alone.
+
+No Central and no Immich here: the address is the one constant `OWN_MEDIA_URL` (contracts/own_show.py),
+never one a message names. A photo's bytes are checked against the digest and size its queue states.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Final, Protocol
+
+import httpx
+
+from contracts.models import Variant
+from contracts.node_link import NODE_BUS_URL
+from contracts.own_show import (
+    CONTENT_LINE,
+    OWN_MEDIA_URL,
+    OWN_SHOWS_KEY,
+    OwnShows,
+    decode_own_shows,
+)
+from nodeapi.node import StateReader
+
+log = logging.getLogger(__name__)
+
+READER_COMPONENT: Final = "player"
+OWN_PHOTO_BYTES: Final = 32 * 1024 * 1024
+"""The largest photo read from Content (it holds Immich's previews)."""
+
+
+class OwnContent(Protocol):
+    """The Player's side of Content."""
+
+    def follow(self, changed: Callable[[OwnShows | None], None]) -> None:
+        """Call `changed`, on a thread of its own, with each statement of the own shows."""
+
+    async def photo(self, variant: Variant) -> bytes | None:
+        """The photo's bytes, or None when Content does not serve them now."""
+
+    def stop(self) -> None: ...
+
+
+class NodeContent:
+    """`OwnContent` on this Node. Built on any thread; `follow` starts it."""
+
+    def __init__(self, url: str = NODE_BUS_URL, media_url: str = OWN_MEDIA_URL) -> None:
+        self._url, self._media_url = url, media_url
+        self._reader: StateReader | None = None
+
+    def follow(self, changed: Callable[[OwnShows | None], None]) -> None:
+        def offered(key: str, value: bytes) -> None:
+            try:
+                shows = decode_own_shows(value)
+            except ValueError:
+                log.warning("player: an own show the codec refuses is dropped; the last stays")
+                return
+            changed(shows)
+
+        self._reader = StateReader(READER_COMPONENT, CONTENT_LINE, frozenset({OWN_SHOWS_KEY}), url=self._url)
+        self._reader.state.on_change(offered)
+        self._reader.start()
+
+    async def photo(self, variant: Variant) -> bytes | None:
+        body = bytearray()
+        try:
+            async with (httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10) as client,
+                        client.stream("GET", self._media_url + variant.path) as response):
+                if response.status_code != 200 or variant.size > OWN_PHOTO_BYTES:
+                    return None
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) > variant.size:
+                        return None
+        except (httpx.HTTPError, OSError):
+            return None
+        return bytes(body) if len(body) == variant.size else None
+
+    def stop(self) -> None:
+        if self._reader is not None:
+            self._reader.stop(0)
+            self._reader = None
+
+
+__all__ = ["OWN_PHOTO_BYTES", "NodeContent", "OwnContent"]

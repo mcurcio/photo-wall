@@ -2,9 +2,9 @@
 
 `PgPhotoLibrary` is the one home of the photo library's tables (library_connections with its
 lists, photo_pools, photo_pool_rows, photo_check_pages, library_assets, and the draft rows of
-media_sources; decision 0034, migration 124) and the only
-code that reads `library_connections.api_key` (for the media worker: `begin_contact`,
-`connection_secret`, `begin_check`). It implements central.photo_library.ports'
+media_sources; decision 0034, migration 124) and reads `library_connections.api_key` for the media
+worker (`begin_contact`, `connection_secret`, `begin_check`; own_show_store.py reads it for a Node's
+own show, decision 0063). It implements central.photo_library.ports'
 PhotoLibraryQueries and PhotoLibraryCommands (slice C1), ManagedConnectionCommands (the connection
 the deployment sets), PhotoSourceQueries and the store half of
 PhotoSourceCommands (slice C2), and LibraryWorkerStore (C1 contacts and lists, C2 checks).
@@ -51,6 +51,7 @@ from central.actor import Actor
 from central.db import Database, TransactionClock
 from central.infra.display_store import frame_outputs_in
 from central.infra.house_store import house_time_in
+from central.infra.own_show_wakes import notify_own_shows_in
 from central.installation_models import FrameOutput
 from central.media_queue import MediaTaskQueue
 from central.photo_library import policy
@@ -71,6 +72,7 @@ from central.photo_library.model import (
     ImmichUser,
     Incomplete,
     InPool,
+    KnownRevision,
     LeftOut,
     LibraryAlbum,
     LibraryAsset,
@@ -101,7 +103,6 @@ from central.photo_library.ports import (
     CheckIncomplete,
     CheckLease,
     CheckStep,
-    KnownRevision,
     LeanMember,
     LibraryRefused,
     Provision,
@@ -429,6 +430,7 @@ class PgPhotoLibrary:
                          "api_key=COALESCE(%s,api_key),changed_at=%s,changed_by=%s "
                          "WHERE connection_ref=%s",
                          (write.name, url, key, self.times.now_in(conn), by, connection_ref))
+            notify_own_shows_in(conn)
             queue.enqueue_connection_check_in(conn, connection_ref,
                                               due_at=self.times.now_in(conn))
 
@@ -496,6 +498,7 @@ class PgPhotoLibrary:
             conn.execute("UPDATE library_connections SET url=%s,api_key=%s,managed=TRUE,"
                          "changed_at=%s,changed_by='central' WHERE connection_ref=%s",
                          (url, secret, self.times.now_in(conn), ref))
+            notify_own_shows_in(conn)
             queue.enqueue_connection_check_in(conn, ref, due_at=self.times.now_in(conn))
         return Provision(connection_ref=ref, outcome=outcome)
 

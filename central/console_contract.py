@@ -87,6 +87,8 @@ from central.installation_models import NAME_MAX
 from central.library_routes import LIBRARY_THUMBNAIL
 from central.notification_routes import NOTIFICATIONS_PATH
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
+from central.own_show_routes import OWN_SHOW_PATH
+from central.own_shows.model import OWN_SECONDS_DEFAULT, OwnShowChoice, OwnShowView
 from central.problems.model import (
     NOTIFICATION_NAME_MAX,
     TELL_AFTER_MINUTES_MAX,
@@ -187,7 +189,7 @@ CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console se
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
     RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange,
-    NotificationSettings, ChannelAdd, ChannelChange)
+    NotificationSettings, ChannelAdd, ChannelChange, OwnShowChoice)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
@@ -195,7 +197,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
     SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
-    DisplaySetupView, RunStarted, SetupView, NotificationsView, ChannelTested, NodeLogView)
+    DisplaySetupView, RunStarted, SetupView, NotificationsView, ChannelTested, NodeLogView, OwnShowView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -237,6 +239,9 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "NEVER_SHOW_UNDO_SECONDS": NEVER_SHOW_UNDO_SECONDS,
     # Decision 0041, display setup: the meter's grid (the card tap) and the correction's tone curves.
     "DAYLIGHT_SOURCE": DAYLIGHT_SOURCE, "METER_COLUMNS": METER_COLUMNS, "METER_ROWS": METER_ROWS, "TONE_KNOTS": TONE_KNOTS, "TONE_MAX": TONE_MAX,
+    # Decision 0063: where a Node's own show is read, picked and stopped, and the length of each photo until
+    # a person picks another.
+    "OWN_SHOW_PATH": OWN_SHOW_PATH, "OWN_SECONDS_DEFAULT": OWN_SECONDS_DEFAULT,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

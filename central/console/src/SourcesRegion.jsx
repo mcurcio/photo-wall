@@ -7,6 +7,7 @@ import { FitBoardFor } from "./domain/photo-fit-board.tsx";
 import { SourceCard } from "./domain/source-card.tsx";
 import { mediaNow } from "./mediaHealth.js";
 import { PhotoSourcePage } from "./pages/photo-source-page.tsx";
+import { nodeName } from "./players.js";
 import { MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
 import { UndoToast } from "./patterns/undo-toast.tsx";
 import { formatRoute } from "./routes.js";
@@ -125,7 +126,7 @@ export function SourcesRegion({ snapshot, route, navigate, markDraft, handOffs }
             minus what you leave out. Photo Wall never uploads, edits or deletes anything there.
           </p>
           {saved !== null && <p className="flow__status-line" role="status">{saved}</p>}
-          <SourceList sources={sources} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
+          <SourceList sources={sources} nameOf={(deviceId) => nodeName(snapshot, null, deviceId)} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
           </HeadingLevel>
         </>
       )}
@@ -147,11 +148,17 @@ function SourceFitLine({ sourceRef, name }) {
   );
 }
 
-/** The words of a refused delete, or null when it was taken. */
-function deleteRefusal(result, name) {
+/** The words of a refused delete, or null when it was taken. `nameOf`: what a Node is called, by its device id. */
+function deleteRefusal(result, name, nameOf) {
   if (result.ok) return null;
   if (result.error === "source_in_use") {
     const scenes = result.data?.scene_ids;
+    const nodes = (result.data?.node_ids ?? []).map(nameOf);
+    if (nodes.length > 0) {
+      const used = scenes?.length > 0 ? `Scenes ${scenes.join(", ")} use it, and ` : "";
+      return `Source ${name} was not deleted: ${used}it is the own show of ${nodes.join(", ")}. `
+        + `Choose another Source ${used ? "in those Scenes and " : ""}on ${nodes.length > 1 ? "those Nodes' pages" : "that Node's page"} first.`;
+    }
     return Array.isArray(scenes) && scenes.length > 0
       ? `Source ${name} was not deleted: Scenes ${scenes.join(", ")} use it. Edit them to choose another Source first.`
       : `Source ${name} was not deleted: a Scene uses it. Edit the Scene to choose another Source first.`;
@@ -169,7 +176,7 @@ function deleteRefusal(result, name) {
  * at once, Undo brings it back, and nothing is sent until then. A refusal (a Scene uses it)
  * brings the card back and says why.
  */
-function SourceList({ sources, now, navigate, resume }) {
+function SourceList({ sources, nameOf, now, navigate, resume }) {
   const check = useSourceCheck("sources-list");
   // The delete waiting for its Undo toast to end, and the last refusal's words.
   const [pending, setPending] = useState(/** @type {{source: object, name: string}|null} */ (null));
@@ -180,7 +187,7 @@ function SourceList({ sources, now, navigate, resume }) {
       `/v1/operator/source-names/${encodeURIComponent(name)}?expected_revision=${source.revision}`,
       { method: "DELETE" },
     ).catch(() => ({ ok: false, status: 0, error: "unreachable" }));
-    setRefused(deleteRefusal(result, name));
+    setRefused(deleteRefusal(result, name, nameOf));
     if (result.ok) void refreshSnapshot();
   };
   const { refresh: refreshSnapshot } = useSnapshot();

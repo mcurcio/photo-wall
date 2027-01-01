@@ -32,6 +32,7 @@ from central.photo_library.model import (
     ImmichVersion,
     InPool,
     KeyRejected,
+    KnownRevision,
     LeftOut,
     LibraryAlbum,
     LibraryAsset,
@@ -53,7 +54,6 @@ from central.photo_library.ports import (
     CheckFailed,
     CheckIncomplete,
     CheckStep,
-    KnownRevision,
 )
 from central.photo_library.views import ConnectionWrite
 from contracts.house_time import HouseTime

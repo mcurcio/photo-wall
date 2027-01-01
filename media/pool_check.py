@@ -33,6 +33,7 @@ from pydantic import Field
 from central.photo_library.model import (
     CheckMark,
     InPool,
+    KnownRevision,
     LeftOut,
     LibraryAsset,
     MediaType,
@@ -42,7 +43,6 @@ from central.photo_library.model import (
     TakenLast,
     Waiting,
 )
-from central.photo_library.ports import KnownRevision
 from contracts.models import Model
 from media.library_client import ExclusionQuery, KeysetPosition, SearchItem, TakenWindow, TimeBucket
 

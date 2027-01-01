@@ -80,7 +80,8 @@ class ShowClock:
             return ShowClockDiagnostics("no_sample", self._rtt, None, None, self._samples,
                                         self._accepted, self._rejected)
         monotonic = self._monotonic()
-        return ShowClockDiagnostics("anchored", self._rtt, self._bound_at(anchor, monotonic),
+        bound = self._bound_at(anchor, monotonic)
+        return ShowClockDiagnostics("anchored", self._rtt, bound if math.isfinite(bound) else None,
                                     monotonic - anchor.at, self._samples, self._accepted,
                                     self._rejected)
 
@@ -95,6 +96,12 @@ class ShowClock:
         anchored."""
         anchor = self._anchor
         return -math.inf if anchor is None else anchor.timebase
+
+    def start_alone(self) -> None:
+        """With no word from Central yet: this machine's monotonic clock is the timeline, its bound
+        unknown, until Central's first answer anchors it (decision 0063). Nothing once anchored."""
+        if self._anchor is None:
+            self._anchor = _Anchor(0.0, math.inf, self._monotonic())
 
     def sample(self, *, server_time: float, sent_monotonic: float,
                received_monotonic: float) -> SampleOutcome:

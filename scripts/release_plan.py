@@ -237,6 +237,17 @@ _BASE_BUILD: Final = (*_PROJECT, ".github/actions/python-uv/action.yml",
 # nats-server .deb and python3-nats (debian-packaging/build-repo.sh). The build runs the import
 # check (scripts/import_check.py and what it imports) and installs the import roots the
 # debian/*.install files name; tests/test_release_plan.py holds both claimed.
+# debian/photo-wall-node-content.install: the photo library's client and the rules of Central's that a
+# Pi's Content runs (decision 0063).
+_CONTENT_SHARED: Final = (
+    "central/__init__.py", "central/installation_models.py", "central/displays/__init__.py",
+    "central/displays/model.py", "central/photo_library/__init__.py", "central/photo_library/model.py",
+    "central/photo_library/own_show.py", "central/photo_library/policy.py",
+    "central/photo_library/rendition.py", "central/wall_plan/__init__.py", "central/wall_plan/fit.py",
+    "central/wall_plan/fit_settings.py", "central/wall_plan/key_content.py", "media/__init__.py",
+    "media/faces.py", "media/immich.py", "media/library_client.py", "media/limits.py", "media/models.py",
+    "media/pool_check.py", "media/srgb.py",
+)
 _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian/**",
                      "debian-packaging/**", "scripts/import_check.py",
                      # Photo Wall's Weston build refuses a patch that leaves a narrow plane mask
@@ -248,7 +259,9 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "appliance/feed.py", "appliance/feed_socket.py",
                      "appliance/host/**",
                      "appliance/display_host/**", "appliance/health/**", "appliance/logs/**",
-                     "appliance/page/**", "appliance/apps/**",
+                     "appliance/page/**", "appliance/apps/**", "appliance/content/**",
+                     # what Content ships of the photo library's client and Central's rules (0063)
+                     *_CONTENT_SHARED,
                      "appliance/process_identity.py",
                      "appliance/boot/**", "appliance/node_boot_handoff.py",
                      "appliance/netboot_init.py", "appliance/bootstrap.py",

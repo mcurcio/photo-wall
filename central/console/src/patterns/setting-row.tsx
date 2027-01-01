@@ -36,7 +36,7 @@ interface SettingRowBase {
  */
 export type SettingRowProps = SettingRowBase &
   (
-    | { kind: "equipment"; belongsTo: "frame" | "display"; actsOn: ActsOn }
+    | { kind: "equipment"; belongsTo: "frame" | "display" | "node"; actsOn: ActsOn }
     | { kind: "content" }
     | { kind: "house" }
   );

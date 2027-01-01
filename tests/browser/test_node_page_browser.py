@@ -13,12 +13,14 @@ import re
 import pytest
 from console_tasks import axe_violations, connect, open_node, visit
 from home_house import home_server
+from photo_seed import connected, library_of, saved_source
 from playwright.sync_api import expect
 from support.devices import node_of
 from test_fleet_attempts import DEVICE_ID
 from test_player_page_browser import Box
 from test_registry import enroll
 
+from central.photo_library.model import SourceQuery
 from contracts.layers import PlayerRestartStep
 
 pytestmark = pytest.mark.skipif(
@@ -200,6 +202,51 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         expect(pi_page).to_contain_text("Not read: this Node is retired")
         assert registry.inventory().players[0].retired_at is not None
         _assert_page_words(page)
+
+
+def test_a_node_is_given_a_show_of_its_own_and_loses_it_again(page, registry):
+    """Decision 0063: a Photo source is picked on the Node's page, saved at once, with how long each photo
+    shows; the page says how the Node gets on, and None takes it away. Mutation probe: send the source's name
+    for its ref -> Central refuses it, "Saved" never shows, fails."""
+    library = library_of(registry)
+    source_ref = saved_source(registry, library, "Family", SourceQuery(connection_ref=connected(library)))
+
+    def kept():
+        with registry.db.transaction() as conn:
+            return [(row["device_id"], row["source_ref"], row["seconds"], row["changed_by"] is not None)
+                    for row in conn.execute("SELECT * FROM own_shows").fetchall()]
+
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
+        house.host_starts(pi)
+        house.shows(pi)
+        page.set_viewport_size(PHONE)
+        connect(page, origin)
+        open_node(page, NAME)
+        own = page.get_by_role("region", name="Own show", exact=True)
+        source = own.get_by_label("Photo source", exact=True)
+        expect(source).to_have_value("", timeout=SOON)
+        expect(own.get_by_label("Each photo shows for", exact=True)).to_have_count(0)
+        source.select_option(label="Family")
+        expect(own).to_contain_text("Saved", timeout=SOON)
+        expect(own).to_contain_text("Not reported. An older version cannot do this")
+        length = own.get_by_label("Each photo shows for", exact=True)
+        expect(length).to_have_value("60")
+        length.select_option(label="5 min")
+        expect(own).to_contain_text("Saved", timeout=SOON)
+        page.reload()
+        expect(length).to_have_value("300", timeout=SOON)
+        [(_, ref, seconds, named)] = kept()
+        assert (ref, seconds, named) == (source_ref, 300, True)
+        _assert_fits(page, "the Node's page with its own show")
+        _assert_page_words(page)
+        violations = axe_violations(page, "main")
+        assert not violations, json.dumps(violations, indent=2)
+        source.select_option(label="None")
+        expect(length).to_have_count(0, timeout=SOON)
+        expect(own).to_contain_text("Saved", timeout=SOON)
+        assert kept() == []
 
 
 def test_the_nodes_page_passes_axe_for_each_standing(page, registry):

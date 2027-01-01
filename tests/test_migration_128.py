@@ -45,13 +45,15 @@ CENTRAL = frozenset({
 # actions. 143 (decision 0041): display setup runs, how each part was set, lamp tables, daylight
 # samples and camera corrections. 144 (decision 0048): setting a Frame up by eye. 150 (decision 0050):
 # what stays wrong, and who is told. 170 (decision 0061): when the newest word on a Frame's power was said.
+# 171 (decision 0063): the photo source each Node shows of its own.
 SINCE = {"131": frozenset({"operators", "operator_sessions"}), "132": frozenset({"frame_status"}),
          "141": frozenset({"frame_skips", "frame_pauses", "never_show"}),
          "143": frozenset({"display_setup_runs", "display_found", "lamp_tables", "daylight_samples",
                            "camera_corrections"}),
          "144": frozenset({"setup_matches", "frame_setup_sittings", "frame_holds", "lamp_dimming"}),
          "150": frozenset({"problems", "problem_messages", "notification_channels"}),
-         "170": frozenset({"power_said"})}
+         "170": frozenset({"power_said"}),
+         "171": frozenset({"own_shows"})}
 # Every one of 128's tables a migration after it dropped, by migration. 142 (decision 0042): what a Node
 # states of itself leaves PostgreSQL.
 GONE = {"142": frozenset({"node_states"})}
@@ -119,10 +121,10 @@ def test_128_drops_the_old_paths_20_tables_and_leaves_the_decisions_schema(datab
 def test_central_runs_on_128s_tables_those_added_since_and_procrastinates(registry):
     """The database Central runs on (its template holds Procrastinate's schema): 128's 41 but the one
     142 dropped, the two of 131, the one of 132, the three of 141, the five of 143, the four of
-    144, the three of 150, the one of 170, and Procrastinate's four: 63."""
+    144, the three of 150, the one of 170, the one of 171, and Procrastinate's four: 64."""
     added, gone = frozenset().union(*SINCE.values()), frozenset().union(*GONE.values())
-    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 19
+    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 20
     assert gone <= CENTRAL and len(gone) == 1
     with registry.db.transaction() as conn:
         tables = _tables(conn)
-    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 63
+    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 64

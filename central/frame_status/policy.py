@@ -408,9 +408,15 @@ def _planning_problem(code: str) -> ProblemCode:
     return ProblemCode.SOURCE_TROUBLE if code in SOURCE_PLANNING_CODES else ProblemCode.PLANNING_ISSUE
 
 
+def _own_in_place_of_wanted(facts: FrameFacts) -> bool:
+    presenting = None if facts.picture is None else facts.picture.presenting
+    return (presenting is not None and presenting.own and facts.wanted and not facts.awaited and not preparing(facts))
+
+
 def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
     """Row 11's causes, the first that holds: no photo could be placed, a planning issue, a source's
-    connection needs a look, Central's continuation played past the limit. The Node's own health is
+    connection needs a look, the Node shows a photo of its own while Central's is to play and is not on its way
+    (decision 0063), Central's continuation played past the limit. The Node's own health is
     never one: its photos play, and Hardware says it; nor is a photo on its way (`awaited`), a normal
     change of what plays."""
     if facts.unfilled:
@@ -422,6 +428,8 @@ def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
                         scene_id=issue.scene_id)
     if facts.sources:
         return _Trouble(ProblemCode.LIBRARY_NEEDS_A_LOOK)
+    if _own_in_place_of_wanted(facts):
+        return _Trouble(ProblemCode.PICTURE_NOT_ON_SCREEN)
     continuing = None if facts.picture is None else facts.picture.continuing_since
     if continuing is not None and now - continuing > CONTINUATION_LIMIT_SECONDS:
         return _Trouble(ProblemCode.CONTINUING_PAST_LIMIT)

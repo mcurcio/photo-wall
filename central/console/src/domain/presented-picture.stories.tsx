@@ -35,6 +35,8 @@ export const HeaderNothing: Story = {
 export const HeaderCantTell: Story = {
   args: { status: { ...SHOWING, word: "cant-tell", because: { row: "pi-not-heard" } }, presenting: null },
 };
+/** A photo of the Node's own show (decision 0063): Central has no picture of it. */
+export const HeaderOwnPhoto: Story = { args: { presenting: { ...presenting("hall", "asset-own", HALL, NOW - 360), own: true } } };
 /** Central could not give the photo's picture: "Photo not available", and since when it is presented. */
 export const HeaderNotAvailable: Story = { args: { presenting: presenting("hall", "asset-gone", HALL, NOW - 360) } };
 /** On a tile: fills its box's width, at the Frame's shape, decorative. */

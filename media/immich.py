@@ -49,7 +49,7 @@ from central.photo_library.model import (
     visible_text,
 )
 from central.photo_library.model import SourceQuery as LibraryQuery
-from central.photo_library.policy import IMMICH_WEB_TYPES, REQUIRED_PERMISSIONS
+from central.photo_library.policy import IMMICH_WEB_TYPES, REQUIRED_PERMISSIONS, STILL_MEDIA_TYPES
 from contracts.models import Model, Positive
 from contracts.time import Clock, SystemClock
 from media.library_client import (
@@ -68,8 +68,8 @@ from media.library_client import (
     TimeBucket,
     covers,
 )
+from media.limits import STILL_FORMATS, PreparationLimits
 from media.models import MediaError
-from media.prepare import STILL_FORMATS, STILL_MEDIA_TYPES, PreparationLimits
 
 # Library thumbnails (PR 37 §7): bounded bytes and pixels, three decoders, one re-encoding.
 THUMBNAIL_BYTES = 1024**2
@@ -460,6 +460,21 @@ class ImmichClient:
         one id (MetadataSearchDto `id`)."""
         body = {**_filters(query, window),
                 "withStacked": True, "id": _safe_ref(upstream_id)}
+        rows, _ = await self._step(self._search(body))
+        return any(_ref(row.get("id"), "search") == body["id"] for row in rows)
+
+    async def some_at_random(self, query: LibraryQuery, window: TakenWindow, count: int) -> tuple[SearchItem, ...]:
+        """At most `count` of the photos the include query answers, picked by Immich at random
+        (`search/random`, permission asset.read): what a Pi asks for its own show (decision 0063), so it
+        never lists the library. Partners, stacked copies and exclusions are still among them, as in
+        `search_page`; an answer here names no stack (`revision_now` does)."""
+        body = {**_filters(query, window), "withStacked": True, "size": count}
+        rows = await self._step(self._answer("POST", "search/random", body=body, chosen=_names_chosen(body)))
+        return tuple(self._item(_mapping(row, "search")) for row in _array(rows, "search"))
+
+    async def excludes(self, exclusion: ExclusionQuery, upstream_id: str) -> bool:
+        """Whether the exclusion's query answers this one photo."""
+        body = {**_exclusion_body(exclusion), "id": _safe_ref(upstream_id)}
         rows, _ = await self._step(self._search(body))
         return any(_ref(row.get("id"), "search") == body["id"] for row in rows)
 
@@ -1046,8 +1061,9 @@ def _lands_on_preview(location: str) -> bool:
 def _measure(path: Path, limits: LibraryLimits) -> tuple[int, int]:
     """A fetched image's upright size, from its header and EXIF orientation (libheif applies a
     HEIC's own turn on decode and reports orientation 1)."""
+    Image.init()                 # an unregistered format's name (HEIF where nothing is prepared) is a KeyError
     try:
-        with Image.open(path, formats=STILL_FORMATS) as image:
+        with Image.open(path, formats=[each for each in STILL_FORMATS if each in Image.OPEN]) as image:
             width, height = image.size
             orientation = image.getexif().get(0x0112, 1)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):

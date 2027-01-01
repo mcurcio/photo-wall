@@ -24,6 +24,9 @@ const SHAPE_NOT_KNOWN = 16 / 9;
 /** What a presented photo is called in words: the Player states no kind, so a video's still is a picture too. */
 const PRESENTED_ALT = "a photo";
 
+/** A photo of the Node's own show (decision 0063): Central has no picture of it to draw. */
+const OWN_PHOTO = "The Node's own photo";
+
 /**
  * Which picture a Frame gets (departure 6 of the live map's console slice): pure, the one place the presented
  * fact becomes a state. A Frame in setup has no picture region; Can't tell draws the dashed shape whatever was
@@ -62,18 +65,19 @@ const HEADER_HEIGHT = 96;
 /**
  * PresentedPicture: a Frame's presented photo as a FrameTile. The photo changes only once the next one has loaded
  * (`useLoadedSrc`), so the tile never goes blank between two photos, and the old photo keeps its own cut until
- * then; a picture Central cannot give says "Photo not available" in the Frame's shape.
+ * then; a photo of the Node's own show is said in words, and a picture Central cannot give says "Photo not available" in the Frame's shape.
  */
 export function PresentedPicture({
   name, status, presenting, stale = false, place, now, shape = null, thumbnail = thumbnailHref,
 }: PresentedPictureProps): React.ReactElement | null {
   const state = presentedState(status, presenting);
   const live = state === "presenting" ? (presenting as Presenting) : null;
-  const loaded = useLoadedSrc(live === null ? null : thumbnail(live.asset_id));
+  const own = live?.own === true;
+  const loaded = useLoadedSrc(live === null || own ? null : thumbnail(live.asset_id));
   // The statement whose picture is drawn: the newest once its picture has loaded, the one before until then, and
   // none once the Frame presents nothing (with its picture, `useLoadedSrc` lets it go: never back after the gap).
   const drawn = useRef<Presenting | null>(null);
-  if (live === null) drawn.current = null;
+  if (live === null || own) drawn.current = null;
   else if (loaded.src !== null && !loaded.loading && !loaded.failed) drawn.current = live;
   if (state === "setup") return null;
   const shown = live === null || loaded.src === null ? null : loaded.loading ? drawn.current : live;
@@ -81,15 +85,15 @@ export function PresentedPicture({
     : { key: shown.asset_id, src: loaded.src, alt: PRESENTED_ALT, window: shown.window };
   const empty = state === "unknown" ? "unknown" : live !== null && loaded.loading && lead === null ? "loading" : "nothing";
   const aspect = shown?.aspect ?? live?.aspect ?? (shape !== null && shape > 0 ? shape : SHAPE_NOT_KNOWN);
-  const notAvailable = live !== null && loaded.failed;
+  const missing = own ? OWN_PHOTO : live !== null && loaded.failed ? "Photo not available" : null;
   if (place === "tile") {
     return (
       <FrameTile fluid decorative aspect={aspect} lead={lead} label={name} empty={empty} faded={stale}
-        emptyText={notAvailable ? "Photo not available" : ""} />
+        emptyText={missing ?? ""} />
     );
   }
-  const emptyText = notAvailable ? "Photo not available" : state === "unknown" ? "Can't tell"
-    : live === null ? "Nothing presented" : "";
+  const emptyText = missing ?? (state === "unknown" ? "Can't tell"
+    : live === null ? "Nothing presented" : "");
   const since = (shown ?? live)?.since;
   return (
     <>

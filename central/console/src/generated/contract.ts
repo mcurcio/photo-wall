@@ -614,6 +614,24 @@ export interface Override {
 
 export type OverrideKind = "power-hold" | "pause" | "takeover";
 
+export interface OwnShowChoice {
+  seconds: number;
+  source_ref: string;
+}
+
+export interface OwnShowHeld {
+  photos: number;
+  state: "no-setup" | "looking" | "holding" | "none-found" | "unreachable" | "refused";
+  told: boolean;
+}
+
+export interface OwnShowView {
+  choice: OwnShowChoice | null;
+  device_id: string;
+  held: OwnShowHeld | null;
+  source_name: string | null;
+}
+
 export interface Paper {
   ink_density: number;
   profile?: LutRef | null;
@@ -812,6 +830,7 @@ export interface Presenting {
   aspect: number;
   asset_id: string;
   assignment_id: string;
+  own?: boolean;
   since: number;
   window: [number, number, number, number];
 }
@@ -1627,6 +1646,21 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
+  OwnShowChoice: {
+    seconds: {
+      maximum: 86400,
+      minimum: 5,
+    },
+    source_ref: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  OwnShowHeld: {
+    photos: {
+      integer: true,
+      minimum: 0,
+    },
+  },
   Paper: {
     ink_density: {
       maximum: 5,
@@ -2037,6 +2071,8 @@ export const CONSTANTS = {
   NODE_REBOOT_SECONDS: 600,
   NOTIFICATIONS_PATH: "/v1/operator/notifications",
   NOTIFICATION_NAME_MAX: 60,
+  OWN_SECONDS_DEFAULT: 60,
+  OWN_SHOW_PATH: "/v1/operator/node/devices/{device_id}/own-show",
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PAUSES_PATH: "/v1/operator/pauses",

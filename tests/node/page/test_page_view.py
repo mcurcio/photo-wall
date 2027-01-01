@@ -237,6 +237,12 @@ def test_show_time_is_centrals_and_an_impossible_one_breaks_nothing():
         assert b"Showing this photo." in page_html(view(well().frames(frame)))
 
 
+def test_a_photo_of_the_pis_own_is_said_to_be_one_with_no_time():
+    """With Central away its time is this Pi's running clock's (decision 0063)."""
+    own = SHOWN.model_copy(update={"presenting": SHOWN.presenting.model_copy(update={"own": True, "since": 90_000.0})})
+    assert says(well().frames(own), "HDMI 1") == ["Showing one of this Pi's own photos."]
+
+
 def test_a_display_says_when_it_was_last_asked_and_goes_by_its_model_when_it_has_no_name():
     unnamed = DisplayIdentity(maker="XYM", product=5475, name="", serial="display-serial-42")
     inside = section(shown().says(display_state(identity=unnamed, last_answered=ago(120))), "HDMI 1").inside

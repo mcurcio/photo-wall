@@ -1,0 +1,7 @@
+[Unit]
+Description=Photo Wall content's own resources
+[Slice]
+CPUWeight=20
+IOWeight=20
+MemoryMax=128M
+TasksMax=32

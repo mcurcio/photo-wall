@@ -1,0 +1,48 @@
+[Unit]
+Description=Photo Wall content (finds and keeps this Node's own photos; decision 0063)
+
+[Service]
+User=pw-content
+Group=pw-content
+# Reaches the photo library on the network, the bus on loopback, and serves the kept photos to the
+# Player on loopback (127.0.0.1:8094).
+ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/node-content
+Restart=always
+RestartSec=5
+# What it was given (the library's key among it) and the photos it keeps: in memory, its own alone,
+# kept over a restart of the program and gone with the Node's power.
+RuntimeDirectory=photo-wall-content
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# Large buffers (a decoded photo) go back to the system once used.
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+Slice=photowallcontent.slice
+CPUWeight=20
+IOWeight=20
+MemoryMax=128M
+MemorySwapMax=0
+TasksMax=32
+# Under pressure it goes before the Player: the photos it kept go on playing.
+OOMScoreAdjust=800
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+CapabilityBoundingSet=

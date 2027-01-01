@@ -36,6 +36,7 @@ LAUNCHERS = {
     "app-broker": "appliance.apps.broker_runner",
     "health-judge": "appliance.health.runner",
     "log-reader": "appliance.logs.runner",
+    "node-content": "appliance.content.runner",
     "node-page": "appliance.page.runner",
 }
 
@@ -114,7 +115,7 @@ report["wants"] = str(wants.resolve()) if wants.is_symlink() else None
 report["sysusers"] = Path("/usr/lib/sysusers.d/photo-wall-node.conf").read_text()
 report["tmpfiles"] = Path("/usr/lib/tmpfiles.d/photo-wall-node.conf").read_text()
 report["users"] = {name: pwd.getpwnam(name).pw_uid for name in
-                   ("pw-player", "pw-display", "pw-health", "pw-bus", "pw-logs", "pw-page")}
+                   ("pw-player", "pw-display", "pw-health", "pw-bus", "pw-logs", "pw-page", "pw-content")}
 report["feeds"] = [grp.getgrnam("pw-node-feeds").gr_gid, grp.getgrnam("pw-node-feeds").gr_mem]
 report["abi"] = json.loads(Path("/usr/lib/photo-wall/node/abi.json").read_text())
 report["depends"] = subprocess.run(["dpkg-query", "-W", "-f", "${Depends}", "photo-wall-node"],
@@ -137,7 +138,7 @@ def report() -> dict:
     return json.loads(run.stdout)
 
 
-def test_the_eight_launchers_run_their_frozen_entries(report):
+def test_the_launchers_run_their_frozen_entries(report):
     assert {name: each["entry"] for name, each in report["launchers"].items()} == LAUNCHERS
 
 
@@ -147,7 +148,7 @@ def test_each_entry_imports_from_its_launchers_path_alone(report, launcher):
 
 
 def test_every_unit_starts_an_installed_launcher_or_binary(report):
-    assert len(report["units"]) == 21 and "photo-wall-node.target" in report["units"]
+    assert len(report["units"]) == 23 and "photo-wall-node.target" in report["units"]
     assert {"photo-wall-display-signal.path", "photo-wall-page.socket"} <= set(report["units"])
     assert {path for path, present in report["paths"].items() if not present} == set()
     launched = {path.removeprefix("/usr/lib/photo-wall/node/") for path in report["paths"]
@@ -165,7 +166,7 @@ def test_the_system_users_and_runtime_directories_are_installed(report):
     assert report["tmpfiles"] == (REPO / "debian/photo-wall-node.tmpfiles").read_text()
     assert report["users"] == {"pw-player": 10004, "pw-display": 10005,
                                "pw-health": 10006, "pw-bus": 10008, "pw-logs": 10009,
-                               "pw-page": 10010}
+                               "pw-page": 10010, "pw-content": 10011}
     assert report["feeds"] == [10007, ["pw-health"]]
 
 

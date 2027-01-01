@@ -144,6 +144,7 @@ def test_a_loss_is_the_session_of_the_node_that_lost_the_screen(registry):
 _PLAYERS_READ = {
     "central/coordination.py": (1, "its losses' session"),
     "central/infra/node_link_latest.py": (1, "what an enrolled Player's line states: who is enrolled, the values from the process's copy"),
+    "central/infra/own_show_store.py": (1, "the Player's id, which a Node's own show is stated for"),
     "central/infra/plan_offer_store.py": (1, "the Player's newest offer in its current epoch"),
     "central/infra/player_contact_store.py": (1, "when the Player was last heard"),
     "central/infra/wall_action_store.py": (1, "the Player's newest offer, for what each Frame shows now"),

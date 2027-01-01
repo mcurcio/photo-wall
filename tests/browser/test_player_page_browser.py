@@ -137,7 +137,7 @@ def test_each_fact_stands_in_its_own_layer_and_nothing_of_the_old_path_is_left(p
         connect(page, origin)
         node_page = open_node(page, NAME)
         sections = node_page.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections == ["Node", "Player", "HDMI 1", "Light Sensor", "Log", "Danger zone"], sections
+        assert sections == ["Node", "Player", "HDMI 1", "Light Sensor", "Own show", "Log", "Danger zone"], sections
         expect(_node(page)).not_to_contain_text("uptime")
         expect(_details(_player(page))).to_contain_text(re.compile(r"Last heard: \d+ s ago"))
         node = _details(_node(page))

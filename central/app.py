@@ -79,6 +79,7 @@ from central.infra.node_state_mirror import NodeStateMirror
 from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL, StatementWakes
 from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
+from central.infra.own_show_store import PgOwnShows
 from central.infra.paper_profile_store import PgPaperProfiles
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_wakes import PLANNING_INPUTS_CHANNEL
@@ -118,6 +119,7 @@ from central.operator_access.service import ProviderAccess
 from central.operator_access.settings import OidcSettings, oidc_settings_in
 from central.operator_auth import OperatorAuth
 from central.operator_snapshot import OperatorSnapshot, OperatorSnapshotReader, runtime_document
+from central.own_show_routes import mount_own_show_routes
 from central.paper_profile_routes import mount_paper_profile_routes
 from central.photo_fit_routes import mount_photo_fit_routes
 from central.photo_library.provisioning import apply_setting, read_setting
@@ -1047,6 +1049,7 @@ def create_app(
     mount_display_routes(app, admin=admin, queries=PgDisplayQueries(db), commands=PgDisplayCommands(db))
     power = PgPower(db, times=media_times)
     mount_power_routes(app, admin=admin, queries=power, commands=power, reach=PgPowerReach(db, times=media_times))
+    mount_own_show_routes(app, admin=admin, shows=PgOwnShows(db, times=media_times))
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)

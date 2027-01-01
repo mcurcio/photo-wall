@@ -375,6 +375,7 @@ class Presenting(TypedDict):
     since: float
     window: list[float]
     aspect: float
+    own: NotRequired[bool]
 
 
 class ReleaseListing(TypedDict):
@@ -818,6 +819,7 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                             'type': 'string'},
                                'assignment_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$',
                                                  'type': 'string'},
+                               'own': {'type': 'boolean'},
                                'since': {'type': 'number'},
                                'window': {'maxItems': 4,
                                           'minItems': 4,

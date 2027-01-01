@@ -424,6 +424,11 @@ def test_row_11_showing_with_trouble_needs_a_look_by_cause_and_row_10_wins_over_
         assert (row(**changes), problem(**changes)) == (Row.SHOWING_WITH_TROUBLE, code)
     within = Picture(showing=True, continuing_since=NOW - CONTINUATION_LIMIT_SECONDS)
     assert row(picture=within) is Row.SHOWING
+    # A photo of the Node's own in place of Central's (decision 0063), but not where Central plays nothing, or
+    # its photo is on its way.
+    own = Picture(showing=True, continuing_since=None, presenting=PRESENTS.model_copy(update={"own": True}))
+    assert (row(picture=own), problem(picture=own)) == (Row.SHOWING_WITH_TROUBLE, ProblemCode.PICTURE_NOT_ON_SCREEN)
+    assert row(picture=own, wanted=False) is row(picture=own, awaited=True) is Row.SHOWING
     # The same trouble on a Frame whose picture is not on screen: row 10 speaks.
     assert row(**UNFILLED, **NOT_ON_SCREEN) is Row.NOT_ON_SCREEN
 

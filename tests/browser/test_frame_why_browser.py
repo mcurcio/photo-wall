@@ -94,11 +94,11 @@ def test_the_overview_names_the_winner_and_resting_and_a_display_that_did_not_an
         expect(_chip(page, "Check its Position")).to_have_attribute("data-severity", "todo")
         expect(_chip(page, POWER["resting"])).to_have_count(0)
         # Once the Frame is positioned and its Pi reports, the chip says Resting from the same
-        # answer (Why's `resting`).
+        # answer (Why's `resting`), with the next Home read, every 5 s.
         _off_thread(save_position, registry, frame, PORTRAIT_ON_WIDE)
         _off_thread(report_readiness, registry, player)
         why = _why(open_frame(page, frame, "overview"))
-        expect(_chip(page, POWER["resting"])).to_be_visible()
+        expect(_chip(page, POWER["resting"])).to_be_visible(timeout=15_000)
 
         power = open_frame(page, frame, "power").get_by_role("region", name="Power", exact=True)
         expect(power).to_contain_text(resting_line("07:00"))

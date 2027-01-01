@@ -44,11 +44,13 @@ from contracts.models import (
     PlayerConfiguration,
     PlayerTime,
     Revocation,
+    Variant,
 )
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_impeded import ImpededFrames
 from contracts.node_link import NODE_BUS_URL
 from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports, Presenting
+from contracts.own_show import OwnShows
 from contracts.photo_crop import CENTRED, crop_window
 from contracts.player_control import (
     CAPABILITIES,
@@ -84,6 +86,8 @@ from player.impediment import impeded
 from player.luts import LutWants, PlayerLuts
 from player.mainloop import DispatchRefused, LatePosts, LoopLate, MainLoopDispatcher, Tick
 from player.output_discovery import discover_outputs
+from player.own_content import NodeContent, OwnContent
+from player.own_show import is_own
 from player.player_line import PlayerLine
 from player.probe_responder import ProbeResponder
 from player.renderer_root import start_renderer
@@ -136,6 +140,7 @@ FEEDBACK_INTERVAL = 0.5
 REHASH_INTERVAL = 600
 # A failed media download retries on its own schedule; it is not a liveness contract.
 MEDIA_RETRY_BACKOFF = (1, 5, 15, 60)
+CACHE_INTERVAL = 2.0        # seconds between two passes of the cache's upkeep (`_cache_loop`)
 # How long a thread-to-main handoff may wait for the GLib loop before the Player raises the
 # main_loop_late fault instead of waiting on a starved loop in silence (G8). Readiness
 # is left as last sent: a late loop never withdraws prepared playback (E-G8-8 decision).
@@ -155,7 +160,7 @@ def _presenting(shown: PresentedLayer | None, aspect: float | None) -> Presentin
     variant = shown.layer.variant
     return Presenting(assignment_id=shown.layer.assignment_id, asset_id=variant.asset_id, since=shown.since,
                       window=crop_window(shown.layer.crop or CENTRED, variant.width, variant.height, aspect),
-                      aspect=aspect)
+                      aspect=aspect, own=is_own(shown.layer.assignment_id))
 
 
 def _drawn_lux(binding: OutputBinding, document: RoomLightsDocument | None) -> float | None:
@@ -413,7 +418,8 @@ class PlayerService:
                  websocket_connect=None, cache_factory=Cache, executor_factory=Executor,
                  boot_id_path: Path = Path("/proc/sys/kernel/random/boot_id"),
                  boot_context: BootContext, luts: LutWants, room_lights_dispatch: Callable | None = None,
-                 node_bus_url: str = NODE_BUS_URL, release_digest: str = "unknown"):
+                 node_bus_url: str = NODE_BUS_URL, release_digest: str = "unknown",
+                 own_content: OwnContent | None = None):
         self.config, self.identity, self.outputs = config, identity, outputs
         # The LUTs the renderer asks for (print look): fetched here, held there. The same
         # PlayerLuts the renderer was built with (`main`).
@@ -435,6 +441,12 @@ class PlayerService:
         self._node_bus_url = node_bus_url
         self._room_lights_reader: WallReader | None = None
         self.line = PlayerLine(release_digest, url=node_bus_url)
+        # This Pi's own show (decision 0063), followed from `start` too: the latest one stated, and
+        # whether it was ever stated (None is a statement: this Pi has none).
+        self.own_content = NodeContent(node_bus_url) if own_content is None else own_content
+        self._own_shows: OwnShows | None = None
+        self._own_stated = asyncio.Event()
+        self._executor_made = asyncio.Lock()
         self._line_started = False
         # What the line was last given, and when the drawn report is due again (`_report_on_line`).
         self._frames_reported: tuple | None = None
@@ -789,9 +801,22 @@ class PlayerService:
             self._offered = False
             self._jobs = ()
         self._reports.clear()
-        if self.executor is None:
+        try:
+            await self._make_executor(registered.player_id)
+        except Exception as error:
+            self._session = session.unregistered()
+            raise ServiceError("player_initialization") from error
+        self.executor.belongs_to(registered.player_id)
+
+    async def _make_executor(self, player_id: str) -> None:
+        """The cache and the executor, once: at the first registration, or for this Pi's own show when
+        that comes first (decision 0063). Neither is kept unless both are made."""
+        async with self._executor_made:
+            if self.executor is not None:
+                return
+            cache = None
             try:
-                self.cache = await asyncio.get_running_loop().run_in_executor(self._worker,
+                cache = self.cache = await asyncio.get_running_loop().run_in_executor(self._worker,
                     lambda: self.cache_factory(
                         Path(self.config.cache_dir) if self.config.cache_dir else None,
                         self.config.cache_bytes,
@@ -799,7 +824,7 @@ class PlayerService:
 
                 def create():
                     self._main()
-                    self.executor = self.executor_factory(registered.player_id, self.cache,
+                    self.executor = self.executor_factory(player_id, self.cache,
                         self.renderer, self.clock, self.show_clock)
 
                 # A late loop never discards the registration: an abandoned create() never
@@ -813,12 +838,99 @@ class PlayerService:
                         if self._stop.is_set():
                             raise
                         await asyncio.sleep(FEEDBACK_INTERVAL)
-            except Exception as error:
-                if self.cache is not None:
-                    await asyncio.get_running_loop().run_in_executor(self._worker, self.cache.close)
+            except Exception:
+                if cache is not None:
+                    await asyncio.get_running_loop().run_in_executor(self._worker, cache.close)
                 self.cache = self.executor = None
-                self._session = session.unregistered()
-                raise ServiceError("player_initialization") from error
+                raise
+
+    def own_shows_stated(self, shows: OwnShows | None) -> None:
+        """What Content states this Pi's own show is (its reader's thread)."""
+        with self._lock:
+            self._own_shows = shows
+        if self._loop is not None:
+            with contextlib.suppress(RuntimeError):     # this loop already closed
+                self._loop.call_soon_threadsafe(self._own_stated.set)
+
+    async def _own_loop(self) -> None:
+        """This Pi's own show, for as long as the Player runs, Central there or not (decision 0063): each
+        statement to the executor, and the photos it lists that the Player does not hold, from Content.
+        It wakes for a statement and for a photo the cache let go (`_cache_loop`); one it could not get is
+        asked for again after MEDIA_RETRY_BACKOFF."""
+        attempts: dict[Variant, tuple[int, float]] = {}
+        while not self._stop.is_set():
+            self._own_stated.clear()
+            again = MEDIA_RETRY_BACKOFF[0]          # a failure of its own: tried again as a fetch is
+            try:
+                again = await self._keep_own_show(attempts)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                self.fault("own_show", detail=type(error).__name__)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._own_stated.wait(), again)
+
+    async def _keep_own_show(self, attempts: dict[Variant, tuple[int, float]]) -> float | None:
+        """One pass; the seconds until a photo it could not get is due again, None with none."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            shows = self._own_shows
+        if self.executor is None:
+            if shows is None:
+                return None
+            await self._make_executor(shows.player_id)
+        executor = self.executor
+
+        def accept() -> None:
+            self._main()
+            executor.accept_own_shows(shows)
+            with self._lock:
+                if (alone := executor.standing_alone()) is not None:
+                    self._configuration = alone
+
+        await self.dispatch(accept)
+        wanted = executor.own_wanted()
+        for variant in set(attempts) - set(wanted):
+            del attempts[variant]
+        for variant in wanted:
+            failures, due = attempts.get(variant, (0, -math.inf))
+            if loop.time() < due:
+                continue
+            body = await self.own_content.photo(variant)
+            if body is not None and await loop.run_in_executor(self._worker, functools.partial(
+                    executor.acquire_own, variant, (body,), sha256=variant.sha256, size=variant.size)):
+                attempts.pop(variant, None)
+            else:
+                attempts[variant] = min(failures + 1, 3), loop.time() + MEDIA_RETRY_BACKOFF[failures]
+        return max(0.0, min(due for _, due in attempts.values()) - loop.time()) if attempts else None
+
+    async def _cache_loop(self) -> None:
+        """The cache's upkeep for as long as the Player runs, Central there or not: its pins every
+        CACHE_INTERVAL, and its files' bytes. A decode or integrity failure hashes every file at once; else
+        each look asks whether a file was touched, and the bytes themselves are read every REHASH_INTERVAL."""
+        loop = asyncio.get_running_loop()
+        maintained_at, verified_at, rehashed_at = -math.inf, -math.inf, -math.inf
+        while not self._stop.is_set():
+            executor, now = self.executor, loop.time()
+            try:
+                if executor is not None and now - maintained_at >= CACHE_INTERVAL:
+                    maintained_at = now
+                    held = set(executor.own_wanted())
+                    await loop.run_in_executor(self._worker, executor.maintain_cache)
+                    if not held.issuperset(executor.own_wanted()):
+                        self._own_stated.set()          # the cache let one of the own show's photos go
+                if executor is not None and (self._verify_due.is_set() or now - verified_at >= 10):
+                    failed = self._verify_due.is_set()
+                    if failed:
+                        self._verify_due.clear()        # one set from here on is the next turn's
+                    rehash = failed or now - rehashed_at >= REHASH_INTERVAL
+                    await loop.run_in_executor(self._worker, functools.partial(executor.verify_secured, rehash=rehash))
+                    verified_at = loop.time()
+                    if rehash:
+                        rehashed_at = verified_at
+            except Exception as error:
+                self.fault("cache_upkeep", detail=type(error).__name__)
+            await asyncio.sleep(.1)
 
     async def hello_protocol(self) -> None:
         """Negotiate before either state transport."""
@@ -1093,7 +1205,6 @@ class PlayerService:
     async def _media_loop(self):
         attempts: dict[Download, tuple[int, float]] = {}
         lut_attempts: dict[LutRef, tuple[int, float]] = {}
-        maintained_at, verified_at, rehashed_at = -math.inf, -math.inf, -math.inf
         while not self._stop.is_set():
             with self._lock:
                 jobs = self._jobs
@@ -1107,23 +1218,6 @@ class PlayerService:
             for ref in wanted:
                 if self.clock.monotonic() >= lut_attempts.get(ref, (0, 0))[1]:
                     await self._attempt(lut_attempts, ref, functools.partial(self.fetch_lut, ref), "lut_download")
-            if self.executor is not None and self.clock.monotonic() - maintained_at >= 2:
-                await asyncio.get_running_loop().run_in_executor(self._worker,
-                                                               self.executor.maintain_cache)
-                maintained_at = self.clock.monotonic()
-            if self.executor is not None and (self._verify_due.is_set()
-                                             or self.clock.monotonic() - verified_at >= 10):
-                # A decode or integrity failure hashes every file at once; else each look asks whether a
-                # file was touched, and the bytes themselves are read every REHASH_INTERVAL.
-                failed = self._verify_due.is_set()
-                if failed:
-                    self._verify_due.clear()        # one set from here on is the next turn's
-                rehash = failed or self.clock.monotonic() - rehashed_at >= REHASH_INTERVAL
-                await asyncio.get_running_loop().run_in_executor(
-                    self._worker, functools.partial(self.executor.verify_secured, rehash=rehash))
-                verified_at = self.clock.monotonic()
-                if rehash:
-                    rehashed_at = verified_at
             await asyncio.sleep(.1)
 
     @staticmethod
@@ -1307,6 +1401,7 @@ class PlayerService:
         self._loop = asyncio.get_running_loop()
         self._task = asyncio.current_task()
         attempt = 0
+        always = [asyncio.create_task(self._own_loop()), asyncio.create_task(self._cache_loop())]
         try:
             while not self._stop.is_set():
                 tasks = []
@@ -1365,7 +1460,7 @@ class PlayerService:
             # stop() cancels this task, and that cancel may land after run() already saw the stop
             # and left its loop, inside this cleanup: shielded, so it never surfaces to run()'s
             # caller nor cuts the cleanup short.
-            closing = asyncio.ensure_future(self._close_run())
+            closing = asyncio.ensure_future(self._close_run(always))
             while not closing.done():
                 try:
                     await asyncio.shield(closing)
@@ -1373,8 +1468,9 @@ class PlayerService:
                     pass
             closing.result()
 
-    async def _close_run(self) -> None:
-        """run()'s end: the clients and the cache closed."""
+    async def _close_run(self, always: list[asyncio.Task]) -> None:
+        """run()'s end: the tasks of its whole life ended, then the clients and the cache closed."""
+        await cancel_and_wait(always)
         with self._lock:
             self._acknowledged = None
         await self.link.aclose()
@@ -1394,15 +1490,17 @@ class PlayerService:
         self.start_node_bus()
 
     def start_node_bus(self):
-        """The room lights followed from the Node's WALL mirror, and the Player's own line written,
-        each on its own thread, never blocking the Player (the bus away keeps the last document: the
-        mirror; the line holds its reports until it attaches). `start` calls it; on the GLib thread."""
+        """The room lights followed from the Node's WALL mirror, the Player's own line written, and this
+        Pi's own show followed (decision 0063), each on its own thread, never blocking the Player (the
+        bus away keeps the last document: the mirror; the line holds its reports until it attaches).
+        `start` calls it; on the GLib thread."""
         self._main()
         if self._line_started:
             raise RuntimeError("node bus already started")
         self._line_started = True
         self.line.start()
         self._room_lights_reader = start_room_lights(self, self._node_bus_url)
+        self.own_content.follow(self.own_shows_stated)
 
     def _running_ms(self) -> int:
         return int(self.clock.monotonic() * 1000)
@@ -1430,6 +1528,7 @@ class PlayerService:
             reader.stop(0)
         if self._line_started:
             self.line.stop(0)
+            self.own_content.stop()
 
     @property
     def stopped(self):

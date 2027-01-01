@@ -52,6 +52,7 @@ from central.scheduler import (
     Scheduler,
     run_scheduler,
 )
+from contracts.node_link import Pipe
 from contracts.time import ManualClock
 
 BEARER = {"Authorization": "Bearer " + ADMIN}
@@ -286,6 +287,8 @@ class FleetLook:
 
 class Links:
     """A link supervisor that runs until stopped."""
+
+    pipe = Pipe.SHOW
 
     async def run(self, stop: asyncio.Event) -> None:
         await stop.wait()

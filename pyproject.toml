@@ -229,6 +229,16 @@ forbidden_modules = ["media", "httpx", "nodeapi", "central.infra", "central.db",
                      "central.coordination", "central.planner"]
 
 [[tool.importlinter.contracts]]
+# Each Pi's own show (decision 0063): what is picked and which Pi still has to be told are pure; the store and
+# the sender are infra's.
+name = "Own shows are pure"
+type = "forbidden"
+source_modules = ["central.own_shows"]
+forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
+                     "starlette", "central.infra", "central.db", "central.registry", "central.app",
+                     "central.fleet", "central.coordination", "central.planner", "central.scheduler"]
+
+[[tool.importlinter.contracts]]
 # Problems and who is told (decision 0050): the rules know no Node, Frame or scheduler, only keys and
 # verdicts; what is wrong is read in central/fleet/problems_seen.py, and storing and sending are infra's.
 name = "Problems are pure"
@@ -409,7 +419,7 @@ type = "layers"
 containers = ["appliance"]
 # Siblings are `|` (independent), never `:`: a real dependency is its own layer.
 layers = ["boot | netboot_init", "bootstrap | central_post | node_boot_handoff",
-          "apps", "health", "display_host | host | logs | page", "kernel | feed | feed_socket"]
+          "apps", "health", "display_host | host | logs | page | content", "kernel | feed | feed_socket"]
 exhaustive = true
 exhaustive_ignores = ["process_identity"]
 
@@ -442,6 +452,26 @@ type = "forbidden"
 source_modules = ["appliance.page"]
 forbidden_modules = ["appliance.apps", "appliance.health", "appliance.display_host", "appliance.host",
                      "appliance.boot", "nodeapi.node", "nodeapi.hub"]
+
+[[tool.importlinter.contracts]]
+# Decision 0063: a Pi's Content finds its own photos with the library's client and Central's pure rules,
+# never Central's stores, nor what prepares Central's own copies.
+name = "A Pi's content runs the library's client and pure rules only"
+type = "forbidden"
+source_modules = ["appliance.content"]
+forbidden_modules = ["player", "central.infra", "central.db", "central.app", "central.registry", "central.fleet",
+                     "central.planner", "central.coordination", "media.worker", "media.prepare", "psycopg",
+                     "procrastinate", "nodeapi.hub", "cv2", "numpy"]
+
+[[tool.importlinter.contracts]]
+# The rest of a Node knows neither Central's code nor the photo library: only Content does (0063).
+name = "Only a Pi's content reaches Central's rules and the library's client"
+type = "forbidden"
+source_modules = ["appliance.apps", "appliance.boot", "appliance.bootstrap", "appliance.central_post",
+                  "appliance.display_host", "appliance.feed", "appliance.feed_socket", "appliance.health",
+                  "appliance.host", "appliance.kernel", "appliance.logs", "appliance.netboot_init",
+                  "appliance.node_boot_handoff", "appliance.page", "appliance.process_identity"]
+forbidden_modules = ["central", "media"]
 
 [[tool.importlinter.contracts]]
 name = "App lifecycle reaches no sibling context"
@@ -487,9 +517,13 @@ forbidden_modules = ["appliance.page", "appliance.display_host", "appliance.heal
 [[tool.importlinter.contracts]]
 # Roadmap 1c (run ledger .claude/runs/display-1c.md): the Player is the only picture pipeline; the
 # base never implements a second transform, so no base module reaches the Frame fit's geometry.
+# Content (decision 0063) chooses a photo and its crop, as Central does; it draws nothing.
 name = "Display Host never computes a Frame's geometry"
 type = "forbidden"
-source_modules = ["appliance"]
+source_modules = ["appliance.apps", "appliance.boot", "appliance.bootstrap", "appliance.central_post",
+                  "appliance.display_host", "appliance.feed", "appliance.feed_socket", "appliance.health",
+                  "appliance.host", "appliance.kernel", "appliance.logs", "appliance.netboot_init",
+                  "appliance.node_boot_handoff", "appliance.page", "appliance.process_identity"]
 forbidden_modules = ["contracts.frame_fit"]
 
 [[tool.importlinter.contracts]]

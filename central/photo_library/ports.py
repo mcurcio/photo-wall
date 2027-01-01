@@ -19,7 +19,6 @@ from central.actor import Actor
 from central.installation_models import FrameOutput
 from central.photo_library.model import (
     AlbumRef,
-    AssetRevision,
     CheckMark,
     ConnectionRef,
     ConnectionSecret,
@@ -28,6 +27,7 @@ from central.photo_library.model import (
     CopySize,
     Count,
     DraftRef,
+    KnownRevision,
     LibraryAlbum,
     LibraryPerson,
     LibraryRef,
@@ -214,14 +214,6 @@ class PhotoSourceQueries(Protocol):
 # --- Media worker side -------------------------------------------------------------------------
 
 JsonObject = dict[str, Any]
-
-
-class KnownRevision(Model):
-    """The revision last recorded for an Immich asset, and the `updatedAt` it was taken at: an
-    edited photo's edit list is re-read only when `updatedAt` moved."""
-
-    updated_at: str = Field(max_length=64)
-    revision: AssetRevision
 
 
 class CheckLease(Model):
