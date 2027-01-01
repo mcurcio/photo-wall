@@ -117,7 +117,7 @@ from central.media_repository import MediaRepository
 from central.notification_routes import mount_notification_routes
 from central.operator_access.ports import IdentityProvider
 from central.operator_access.service import ProviderAccess
-from central.operator_access.settings import OidcSettings, oidc_settings_in
+from central.operator_access.settings import OidcSettings, oidc_settings_in, open_addresses_in
 from central.operator_auth import OperatorAuth
 from central.operator_snapshot import OperatorSnapshot, OperatorSnapshotReader, runtime_document
 from central.own_show_routes import mount_own_show_routes
@@ -263,6 +263,7 @@ def create_app(
     oidc: OidcSettings | None = None,
     identity_provider: IdentityProvider | None = None,
     message_sender: MessageSender | None = None,
+    open_addresses: frozenset[str] | None = None,
 ) -> FastAPI:
     """`central_version`: Central's own version (central/version.py); None reads the installed
     distribution's, as uvicorn's factory call does. A harness running from source passes its own.
@@ -278,7 +279,10 @@ def create_app(
     process watches every enrolled Node itself and reads what each states from memory (decision 0042,
     central/fleet/node_watches.py); without one it has heard no Node.
 
-    `message_sender`: how a message reaches a channel (decision 0050); None is HTTP (a test passes its fake)."""
+    `message_sender`: how a message reaches a channel (decision 0050); None is HTTP (a test passes its fake).
+
+    `open_addresses`: the http origins whose console asks nobody who they are (decision 0068); None
+    reads `PHOTO_WALL_OPEN_ADDRESSES`."""
     run_scheduler = clock is None if run_scheduler is None else run_scheduler
     clock_injected = clock
     owns_db = db is None
@@ -515,7 +519,9 @@ def create_app(
             AesGcmTransactionSeal(oidc.client_secret))
         # Sessions past their hard end, off the tick like every retention.
         retentions[JobName.OPERATOR_SESSION_RETENTION] = SessionRetention(db.transaction, clock).prune
-    operator_auth = OperatorAuth(admin_token, clock, provider=provider_access)
+    operator_auth = OperatorAuth(admin_token, clock, provider=provider_access,
+                                 open_addresses=open_addresses_in(os.environ) if open_addresses is None
+                                 else open_addresses)
     app.state.operator_auth = operator_auth
     admin = operator_auth.admin
 

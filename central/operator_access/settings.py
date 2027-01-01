@@ -9,6 +9,9 @@ environment variables, never the console, never the database. Pure: it reads a m
 | `PHOTO_WALL_OIDC_ROLE` | the provider's name for the role that lets someone in (Central's `owner`) | `owner` |
 | `PHOTO_WALL_OIDC_ROLES_CLAIM` | dotted path to the list of roles in the access token | `resource_access.<client id>.roles` |
 | `PHOTO_WALL_OIDC_NAME` | what the sign-in button calls the provider | the issuer's host |
+
+And the addresses that ask nobody (decision 0068, `open_addresses_in`), in either mode:
+`PHOTO_WALL_OPEN_ADDRESSES`, http origins separated by commas. Unset: every address asks.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from central.operator_access.model import Role
+from central.operator_session import origin_scheme
 
 ISSUER: Final = "PHOTO_WALL_OIDC_ISSUER"
 CLIENT_ID: Final = "PHOTO_WALL_OIDC_CLIENT_ID"
@@ -28,6 +32,9 @@ ROLES_CLAIM: Final = "PHOTO_WALL_OIDC_ROLES_CLAIM"
 NAME: Final = "PHOTO_WALL_OIDC_NAME"
 VARIABLES: Final = (ISSUER, CLIENT_ID, CLIENT_SECRET, ROLE, ROLES_CLAIM, NAME)
 _REQUIRED_TOGETHER: Final = (ISSUER, CLIENT_ID, CLIENT_SECRET)
+
+OPEN_ADDRESSES: Final = "PHOTO_WALL_OPEN_ADDRESSES"
+CONSOLE_URL: Final = "PHOTO_WALL_CONSOLE_URL"
 
 DEFAULT_ROLE: Final = "owner"
 
@@ -81,3 +88,19 @@ def oidc_settings_in(environ: Mapping[str, str]) -> OidcSettings | None:
         role=stated.get(ROLE, DEFAULT_ROLE),
         roles_claim=tuple(stated[ROLES_CLAIM].split(".")) if ROLES_CLAIM in stated else (),
         name=stated.get(NAME, ""))
+
+
+def open_addresses_in(environ: Mapping[str, str]) -> frozenset[str]:
+    """The addresses whose console asks nobody who they are (decision 0068), as origins
+    (`http://host` or `http://host:port`, lower case, without port 80). ValueError for anything
+    else, and for the console's own address (`PHOTO_WALL_CONSOLE_URL`): that one always asks."""
+    console_host = urlsplit(environ.get(CONSOLE_URL, "").strip()).hostname
+    addresses = set()
+    for stated in filter(None, (part.strip() for part in environ.get(OPEN_ADDRESSES, "").split(","))):
+        origin = stated.lower()
+        if origin_scheme(origin) != "http" or not urlsplit(origin).hostname:
+            raise ValueError(f"{OPEN_ADDRESSES}: {stated!r} is not http://host or http://host:port")
+        if urlsplit(origin).hostname == console_host:
+            raise ValueError(f"{OPEN_ADDRESSES}: {stated!r} is the host of {CONSOLE_URL}, which always asks")
+        addresses.add(origin.removesuffix(":80"))
+    return frozenset(addresses)
