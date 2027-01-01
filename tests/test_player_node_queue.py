@@ -1,4 +1,4 @@
-"""A Pi's own show (decision 0063) through the Player's service: followed from Content on this machine and
+"""A Node's own queues (decisions 0063 and 0067) through the Player's service: followed from Content on this machine and
 played with no Central at all, and still there when Central comes."""
 
 from __future__ import annotations
@@ -8,13 +8,13 @@ import hashlib
 
 import httpx
 import pytest
-from test_executor_own_show import queue, shows
+from test_executor_node_queue import queue, queues
 from test_player_service import boot_context, close, finder_rig, finding
 
 from contracts.models import Variant
-from contracts.own_show import OwnShows
+from contracts.node_queue import NodeQueues
 from player.own_content import NodeContent
-from player.own_show import is_own
+from player.queue_turns import is_own
 from uplink.causes import Cause, UplinkError
 
 
@@ -45,8 +45,8 @@ def player_id() -> str:
     return "p-" + hashlib.sha256(boot_context().device_id.encode()).hexdigest()[:32]
 
 
-def own(*names: str) -> OwnShows:
-    return shows(queue(*names), player=player_id())
+def own(*names: str) -> NodeQueues:
+    return queues(queue(*names), player=player_id())
 
 
 async def until(found, seconds: float = 10):
@@ -86,7 +86,7 @@ def test_with_no_central_at_all_the_player_shows_it_and_central_takes_the_frame_
         service, server = await finder_rig(find)
         service.own_content = content = Content()
         content.holds("own1", "own2")
-        content.follow(service.own_shows_stated)
+        content.follow(service.queues_stated)
         task = asyncio.create_task(service.run())
         try:
             await asyncio.sleep(.05)
@@ -113,7 +113,7 @@ def test_a_photo_content_cannot_serve_yet_is_asked_for_again(quick):
 
         service, _ = await finder_rig(nowhere)
         service.own_content = content = Content()
-        content.follow(service.own_shows_stated)
+        content.follow(service.queues_stated)
         task = asyncio.create_task(service.run())
         try:
             content.changed(own("own1"))
@@ -138,14 +138,14 @@ def test_with_all_its_photos_held_it_asks_for_none_until_the_cache_lets_one_go(q
         service, _ = await finder_rig(nowhere)
         service.own_content = content = Content()
         content.holds("own1", "own2")
-        content.follow(service.own_shows_stated)
+        content.follow(service.queues_stated)
         task = asyncio.create_task(service.run())
         try:
-            content.changed(shows := own("own1", "own2"))
+            content.changed(stated := own("own1", "own2"))
             await until(lambda: service.executor is not None and len(content.asked) == 2 and not service.executor.own_wanted())
             await asyncio.sleep(.2)
             assert len(content.asked) == 2
-            service.cache.held(shows.queues[0].photos[1].variant).unlink()
+            service.cache.held(stated.queues[0].items[1].variant).unlink()
             await until(lambda: len(content.asked) == 3)
         finally:
             service.stop()
@@ -167,7 +167,7 @@ def test_only_the_stated_photo_is_taken_from_content(monkeypatch, body, status, 
     real = httpx.AsyncClient
     monkeypatch.setattr("player.own_content.httpx.AsyncClient",
                         lambda **given: real(transport=httpx.MockTransport(handle), **given))
-    [photo] = queue("own1").photos
+    [photo] = queue("own1").items
     got = asyncio.run(NodeContent().photo(photo.variant))
     assert got == (b"own1" if taken else None)
     assert asked == [f"http://127.0.0.1:8094{photo.variant.path}"]

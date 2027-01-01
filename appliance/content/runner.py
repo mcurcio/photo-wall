@@ -1,6 +1,6 @@
 """Content's unit (`photo-wall-content.service`, uid pw-content; decision 0063): the bus, Immich, the files and
-the loopback photo server around `Content`. It declares the Node bus's `content` line, takes Central's setup
-as its method `setup`, and follows what the Player presents. With the bus, Immich or Central away it goes on
+the loopback photo server around `Content`. It declares the Node bus's `content` line, answers its methods
+(Central's `setup`, and contracts/node_queue.py's, for whoever asks), and follows what the Player presents. With the bus, Immich or Central away it goes on
 with what it holds."""
 from __future__ import annotations
 
@@ -8,15 +8,33 @@ import asyncio
 import contextlib
 import logging
 import signal
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Final
 
-from appliance.content.content import Content
+from appliance.content.content import Content, Library
 from appliance.content.files import ContentFiles
-from appliance.content.finding import PhotoLibrary
 from appliance.content.server import serve
 from central.photo_library.model import ConnectionSecret
+from central.photo_library.own_show import ShowNow
+from contracts.models import Model
 from contracts.node_link import NODE_BUS_URL, STORE_LINES
+from contracts.node_queue import (
+    ASK_BYTES,
+    BACK_TO_NORMAL_METHOD,
+    EDIT_QUEUE_METHOD,
+    NODE_QUEUES_BYTES,
+    NODE_QUEUES_KEY,
+    QUEUES_METHOD,
+    SHOW_NOW_METHOD,
+    SKIP_METHOD,
+    EditQueue,
+    NodeQueues,
+    OnFrames,
+    Refused,
+    encode_answer,
+    encode_node_queues,
+    item_of,
+)
 from contracts.node_state import FRAMES_KEY, PLAYER_LINE, decode_frame_reports
 from contracts.own_show import (
     CONTENT_COMPONENT,
@@ -25,15 +43,12 @@ from contracts.own_show import (
     CONTENT_STATUS_BYTES,
     CONTENT_STATUS_KEY,
     OWN_MEDIA_PORT,
-    OWN_SHOWS_BYTES,
-    OWN_SHOWS_KEY,
     SETUP_METHOD,
     ContentStatus,
-    OwnShows,
     encode_content_status,
-    encode_own_shows,
 )
 from contracts.time import SystemClock
+from contracts.wire_model import decoded
 from media.immich import ImmichClient, LibraryLimits
 from nodeapi.buffers import KeyTable, Slice, event_buffer, state_bucket
 from nodeapi.envelope import MethodCall
@@ -48,26 +63,53 @@ SMALL: Final = LibraryLimits(max_answer_bytes=2 * 1024**2, max_fetch_bytes=8 * 1
 
 def _slice() -> Slice:
     """The record buffer (each setup's call) takes every byte of the line the state bucket leaves."""
-    state = state_bucket(CONTENT_LINE, KeyTable({OWN_SHOWS_KEY: OWN_SHOWS_BYTES, CONTENT_STATUS_KEY: CONTENT_STATUS_BYTES}))
+    state = state_bucket(CONTENT_LINE, KeyTable({NODE_QUEUES_KEY: NODE_QUEUES_BYTES, CONTENT_STATUS_KEY: CONTENT_STATUS_BYTES}))
     return Slice(CONTENT_LINE, (event_buffer(CONTENT_LINE, "record", STORE_LINES[CONTENT_LINE].max_bytes - state.max_bytes), state))
 
 
 CONTENT_SLICE: Final = _slice()
 
 
-def content_session(take: Callable[[bytes], Awaitable[ContentStatus]], url: str = NODE_BUS_URL) -> NodeSession:
-    """Content's session, not started."""
-    async def setup(call: MethodCall) -> bytes:
-        return encode_content_status(await take(call.payload))
+Answers = Mapping[str, Callable[[bytes], bytes]]
+"""Each method's name, and what answers its payload."""
+
+
+def answers_of(content: Content) -> Answers:
+    """What may be asked of Content, each on its own event loop."""
+    def asked[A: Model](kind: type[A], answer: Callable[[A], Model]) -> Callable[[bytes], bytes]:
+        def method(raw: bytes) -> bytes:
+            try:
+                ask = decoded(kind, raw, ASK_BYTES, "ask")
+            except ValueError:
+                return encode_answer(Refused(reason="unreadable"))
+            return encode_answer(answer(ask))
+        return method
+
+    return {SETUP_METHOD: lambda raw: encode_content_status(content.take(raw)),
+            QUEUES_METHOD: lambda _: encode_answer(content.queues()),
+            EDIT_QUEUE_METHOD: asked(EditQueue, content.edit), SKIP_METHOD: asked(OnFrames, content.skip),
+            SHOW_NOW_METHOD: asked(ShowNow, content.show_now), BACK_TO_NORMAL_METHOD: asked(OnFrames, content.back_to_normal)}
+
+
+def content_session(answers: Answers, loop: asyncio.AbstractEventLoop, url: str = NODE_BUS_URL) -> NodeSession:
+    """Content's session, not started. A call arrives on the session's own thread and is answered on `loop`."""
+    def method(answer: Callable[[bytes], bytes]) -> Callable[[MethodCall], Awaitable[bytes]]:
+        async def on_loop(raw: bytes) -> bytes:
+            return answer(raw)
+
+        async def called(call: MethodCall) -> bytes:
+            return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(on_loop(call.payload), loop))
+        return called
 
     return NodeSession(CONTENT_COMPONENT, CONTENT_SLICE, Release(CONTENT_VERSION, CONTENT_SLICE.digest,
-                       {CONTENT_LINE: CONTENT_SCHEMA_MAJOR}), url=url, methods={SETUP_METHOD: setup})
+                       {CONTENT_LINE: CONTENT_SCHEMA_MAJOR}), url=url,
+                       methods={name: method(answer) for name, answer in answers.items()})
 
 
 def presented_in(raw: bytes) -> dict[str, str]:
-    """The Outputs whose picture is the own show's, each with the photo's asset id; ValueError for no report."""
-    return {report.output_id: report.presenting.asset_id for report in decode_frame_reports(raw).frames
-            if report.presenting is not None and report.presenting.own}
+    """The Outputs whose picture is of a queue, each with the item; ValueError for no report."""
+    return {report.output_id: item for report in decode_frame_reports(raw).frames
+            if report.presenting is not None and (item := item_of(report.presenting.assignment_id)) is not None}
 
 
 def _library(secret: ConnectionSecret) -> ImmichClient:
@@ -75,23 +117,16 @@ def _library(secret: ConnectionSecret) -> ImmichClient:
 
 
 async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_MEDIA_PORT,
-              library: Callable[[ConnectionSecret], PhotoLibrary] = _library) -> None:
+              library: Callable[[ConnectionSecret], Library] = _library) -> None:
     """Until cancelled."""
     loop = asyncio.get_running_loop()
 
-    async def take(raw: bytes) -> ContentStatus:
-        """On the bus session's thread; Content is touched on this loop alone."""
-        async def taken() -> ContentStatus:
-            return content.take(raw)
-        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(taken(), loop))
-
-    session = content_session(take, url)
-
-    def state(shows: OwnShows | None, status: ContentStatus) -> None:
-        session.state.put(OWN_SHOWS_KEY, encode_own_shows(shows))
+    def state(queues: NodeQueues | None, status: ContentStatus) -> None:
+        session.state.put(NODE_QUEUES_KEY, encode_node_queues(queues))
         session.state.put(CONTENT_STATUS_KEY, encode_content_status(status))
 
     content = Content(files, library, state, clock=SystemClock())
+    session = content_session(answers_of(content), loop, url)
 
     def presents(_key: str, raw: bytes) -> None:
         with contextlib.suppress(ValueError, RuntimeError):      # another release's report; the loop closed

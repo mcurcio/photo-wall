@@ -464,6 +464,26 @@ forbidden_modules = ["player", "central.infra", "central.db", "central.app", "ce
                      "procrastinate", "nodeapi.hub", "cv2", "numpy"]
 
 [[tool.importlinter.contracts]]
+# Decision 0067: one part for each thing Content knows, so each can be changed without the others. The queue
+# knows nothing of the library, and choosing and making know nothing of a queue.
+name = "A Pi's content points down"
+type = "layers"
+containers = ["appliance.content"]
+layers = ["runner", "content", "files | server", "shelf", "programme | choosing | making", "queue"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "A Pi's queue is only a queue"
+type = "forbidden"
+source_modules = ["appliance.content.queue"]
+forbidden_modules = ["central", "media", "nodeapi", "httpx", "PIL", "appliance.content.choosing", "appliance.content.making"]
+
+[[tool.importlinter.contracts]]
+name = "Choosing and making a photo know no queue"
+type = "independence"
+modules = ["appliance.content.choosing", "appliance.content.making", "appliance.content.queue"]
+
+[[tool.importlinter.contracts]]
 # The rest of a Node knows neither Central's code nor the photo library: only Content does (0063).
 name = "Only a Pi's content reaches Central's rules and the library's client"
 type = "forbidden"

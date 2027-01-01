@@ -673,7 +673,7 @@ A reading's time says when the Node sent it, not when the Node last spoke. It se
 
 ### A Node's own show
 
-Pick a Photo source on the Node's page (Hardware › the Node › Own show). The Node then fetches up to 12 photos a Frame from the photo library itself and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). It must have heard from Central once since it was powered on. What its page says:
+Pick a Photo source on the Node's page (Hardware › the Node › Own show). The Node then keeps a queue of photos for each Frame, 8 ahead, fetched from the photo library itself, and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md), [0067](decisions/0067-a-node-plays-its-own-queue.md)). With the photo library away it goes round the last eight or so. It must have heard from Central once since it was powered on. What its page says:
 
 - **"Not sent to the Node yet":** Central sends it when it next reaches the Node, and tries again every minute.
 - **"Can't reach the photo library":** the Node asks Immich itself, at the address in Settings › Photo library or, when the deployment sets one for the Pis, at [`PHOTO_WALL_IMMICH_NODE_URL`](#the-deployments-immich). Check that address from the Node: a name that only Central's own network resolves does not work from a Node.

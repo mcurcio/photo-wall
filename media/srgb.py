@@ -1,5 +1,5 @@
 """A still's colours as sRGB: what its ICC profile means, and the pixels converted. Used by the preparation's
-bounded inspector (media/prepare.py) and by a Pi for its own show (appliance/content/picture.py)."""
+bounded inspector (media/prepare.py) and by a Pi for its own show (appliance/content/making/picture.py)."""
 from __future__ import annotations
 
 import io
