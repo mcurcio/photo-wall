@@ -1,6 +1,6 @@
 # Authenticated media HTTP gateway
 
-> **Removed.** The gateway (`central/media_gateway.py`, `GET /v1/media/{sha256}`) was replaced by `GET /v1/media/{asset_id}/{recipe_id}` through `FrameMedia` and the AssetReader in the follow-up to roadmap 5a. This page is the record of the design it implemented. Today's behaviour is in the [media module](module-media.md#immutable-photo-wall-delivery).
+> **Removed.** The gateway (`central/media_gateway.py`, `GET /v1/media/{sha256}`) was replaced by `GET /v1/media/{asset_id}/{recipe_id}` through `FrameMedia` and the AssetReader in the follow-up to roadmap 5a. This page is the record of the design it implemented. Today's behaviour is in the [media module](module-media.md#immutable-hearth-delivery).
 
 The HTTP gateway adapts [MediaStore read leases](module-media-store.md) to the source-neutral Player protocol. It owns no files, query configuration, credentials, or publication policy. `GET /v1/media/{sha256}` accepts a Player bearer token and delegates exact current-offer/secured authorization to `MediaStore.open_read` before starting the response.
 

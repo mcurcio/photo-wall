@@ -385,7 +385,7 @@ def test_a_room_with_a_lamp_nobody_matched_is_first_matched_without_it():
 
 
 # The rule the owner gave twice (docs/setup-requirements.md D2, D3): the remote is turned against a picture of
-# reference.py, whatever Photo Wall knows, and no answer changes it.
+# reference.py, whatever Hearth knows, and no answer changes it.
 
 TV_TOOLS = [tool for tool, entry in TOOLS.items() if entry.group == "tv"]
 

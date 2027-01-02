@@ -905,7 +905,7 @@ def checksum_revision(value: object) -> str:
 
 
 def asset_ids_of(upstream: dict, connection_ref: str, keep) -> set[str]:
-    """Photo Wall's asset ids of the uploads `keep` selects:
+    """Hearth's asset ids of the uploads `keep` selects:
     `asset_identity(connection, upstream id, revision)`, as the pool rows carry them."""
     from central.photo_library.model import asset_identity
 

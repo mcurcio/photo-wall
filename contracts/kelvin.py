@@ -2,7 +2,7 @@
 contracts only: the Pi runs it.
 
 Two consumers, one table, and the range a stated colour temperature may take on any wire:
-- the Display's Photo Wall (software) colour temperature, KELVIN_MIN..KELVIN_MAX of
+- the Display's Hearth (software) colour temperature, KELVIN_MIN..KELVIN_MAX of
   contracts/node_picture.py, which the Pi's picture controller turns into the Player's white
   balance (appliance/display_host/picture.py `operations_for`);
 - a room light's colour as the room-lights document states it (contracts/room_light.py

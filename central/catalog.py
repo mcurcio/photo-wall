@@ -23,7 +23,7 @@ class Candidate(Model):
     # the variant; None: not measured yet (the Planner requests a measurement). Never stored in
     # an authored candidate's row.
     analysis: Analysis | None = None
-    # Follow-up S1: an image's readable size, the largest copy of it Photo Wall can read
+    # Follow-up S1: an image's readable size, the largest copy of it Hearth can read
     # (central/photo_library/rendition.py `readable_size`), upright, hydrated at read time like
     # the variant; None: that copy is not measured yet (the photo is not placed, and a
     # measurement is requested). Never stored in an authored candidate's row. Unused for a video.

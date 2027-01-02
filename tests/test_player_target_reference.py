@@ -1,6 +1,6 @@
 """The calibration targets v2 in the Player's final pass (player/geometry.py `final_pixel`, decision
 0027): the picture's one size rule, and the two stages over the screen board (owner, 2026-10-13:
-pre-software is the display alone, raw everywhere; post-software runs through Photo Wall's steps,
+pre-software is the display alone, raw everywhere; post-software runs through Hearth's steps,
 with no raw region left: v1's dark box is gone). Since decision 0028 the post-software target, as the
 look patterns, goes through the Display's white balance, contrast and gamma only, never the room's
 light, the paper or the mat. Where the board's squares sit is B1's

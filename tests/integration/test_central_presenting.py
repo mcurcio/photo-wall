@@ -92,7 +92,7 @@ class CountedWakes(PresentingWakes):
 
 def _pool_photos(registry, count: int) -> list[str]:
     """`count` photos of a wanted pool of a connection at an Immich address, as the library's check leaves
-    them; their asset ids (Photo Wall's own)."""
+    them; their asset ids (Hearth's own)."""
     library = library_of(registry)
     ref = library.add_connection(ConnectionWrite(name="Home", url=IMMICH, key="PUBLIC-FIXTURE-KEY-1234"),
                                  by="console")
@@ -238,7 +238,7 @@ def test_the_player_states_the_photo_it_presents_and_central_serves_it(registry,
 
 
 def test_home_names_only_centrals_thumbnail_of_the_presented_photo(registry, tmp_path, monkeypatch):
-    """The browser gets Photo Wall's own id and Central's picture of it: Home's document carries no address at
+    """The browser gets Hearth's own id and Central's picture of it: Home's document carries no address at
     all, and the thumbnail is served from Central's origin with no redirect."""
     async def scenario() -> None:
         async with _wall(registry, tmp_path, monkeypatch) as wall:

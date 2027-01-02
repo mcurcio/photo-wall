@@ -12,7 +12,7 @@ must say `same-origin` when it is sent, then servability (an in-pool row of a wa
 queues nothing. A servable miss waits at
 most 2 s in the thumbnails' own four slots (`content_wiring.THUMBNAIL_*`), then 503s with
 `Retry-After`. Every answer carries `Cross-Origin-Resource-Policy: same-origin`; a served image is
-only Photo Wall's re-encoding, with `nosniff` and a sandbox CSP. On plain http the cross-site
+only Hearth's re-encoding, with `nosniff` and a sandbox CSP. On plain http the cross-site
 bound is servability alone (PR 37 §9: browsers send `Sec-Fetch-*` only to trustworthy origins).
 
 Query strings never reach the access log under `/v1/operator/library/` (`LibraryQueryStrings`).

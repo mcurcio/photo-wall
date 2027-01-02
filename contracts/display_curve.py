@@ -1,4 +1,4 @@
-"""The curve Photo Wall takes a display to follow until its greys are matched or measured: light =
+"""The curve Hearth takes a display to follow until its greys are matched or measured: light =
 drive ^ DISPLAY_GAMMA (decision 0048). A television's film mode follows a power curve; sRGB's lies up
 to a fifth above it in the darks, so an sRGB-encoded picture is drawn too dark there. Stdlib only: the
 Player encodes with it, Central fits a Display's correction to it. sRGB itself stays what pictures and

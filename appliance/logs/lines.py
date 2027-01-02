@@ -1,6 +1,6 @@
 """Which journal entries leave the Node, and how they are gathered (decision 0051). Pure.
 
-- **Which:** everything Photo Wall's own units say from info up, and from any other source what is a
+- **Which:** everything Hearth's own units say from info up, and from any other source what is a
   warning or worse. Debug never. What a program writes to its standard error the journal takes as
   information, so the level a Python line states of itself counts (`Chooser`), and a traceback is an error.
 - **How much:** an allowance of bytes that fills again over time (`Allowance`). A Node that logs faster has

@@ -1,11 +1,11 @@
 ---
 name: display-control
-description: Operate a Photo Wall Pi's displays by hand over SSH - read a display's EDID (identity, and its size from the base block, never a detailed timing), map HDMI ports to CEC devices and DDC/CI buses, turn a display off and on with cec-ctl or ddcutil, ask a display for the picture list (`getvcp <codes> --terse`, `capabilities`) and read and set its picture settings (brightness VCP 10, contrast VCP 12, colour preset 14, gains…), and read what the display controller did. Read the HDMI signal range (Broadcast RGB, is_limited_range, the AVI InfoFrame) and whether a display honours it (the EDID's quantization-selectable bit). Use it for the 1b bench step (Test off and on), the display-tuning bench steps (Full and Limited on a TV, the time without photos per change), the 1c and picture-split bench steps (display and Photo Wall brightness from the console read back, which codes a display answers, the time of an ask, power during an ask, Cover on the test monitor, write timing), to diagnose "Display didn't answer", "The display did not take it", "Checking what this display offers" that never clears or a power method that never answers, or to probe a new display's support. Also, when the owner sends a photo of a Frame while tuning, read the picture and Position values Central sent it at that time (configuration snapshots); when he AirDrops a photo of the calibration targets, read it with the reader script and tell him what to change. Read the debug overlay on a Pi: which card shows and whose word it is (why a Frame is dark, since when), the hold and the Frame region the overlay draws in, and what Central recorded. See what the compositor shows without a person looking: capture the Outputs as a PNG (weston-screenshooter) and read Weston's state (weston-debug: scene-graph, drm-backend). The rules (what the controller does, what Central decides) live in the docs it links; this is the runbook and its traps.
+description: Operate a Hearth Pi's displays by hand over SSH - read a display's EDID (identity, and its size from the base block, never a detailed timing), map HDMI ports to CEC devices and DDC/CI buses, turn a display off and on with cec-ctl or ddcutil, ask a display for the picture list (`getvcp <codes> --terse`, `capabilities`) and read and set its picture settings (brightness VCP 10, contrast VCP 12, colour preset 14, gains…), and read what the display controller did. Read the HDMI signal range (Broadcast RGB, is_limited_range, the AVI InfoFrame) and whether a display honours it (the EDID's quantization-selectable bit). Use it for the 1b bench step (Test off and on), the display-tuning bench steps (Full and Limited on a TV, the time without photos per change), the 1c and picture-split bench steps (display and Hearth brightness from the console read back, which codes a display answers, the time of an ask, power during an ask, Cover on the test monitor, write timing), to diagnose "Display didn't answer", "The display did not take it", "Checking what this display offers" that never clears or a power method that never answers, or to probe a new display's support. Also, when the owner sends a photo of a Frame while tuning, read the picture and Position values Central sent it at that time (configuration snapshots); when he AirDrops a photo of the calibration targets, read it with the reader script and tell him what to change. Read the debug overlay on a Pi: which card shows and whose word it is (why a Frame is dark, since when), the hold and the Frame region the overlay draws in, and what Central recorded. See what the compositor shows without a person looking: capture the Outputs as a PNG (weston-screenshooter) and read Weston's state (weston-debug: scene-graph, drm-backend). The rules (what the controller does, what Central decides) live in the docs it links; this is the runbook and its traps.
 ---
 
 # display-control
 
-How to reach and drive the displays on a Photo Wall Pi 5, learned in the 1b spike on the test Pi
+How to reach and drive the displays on a Hearth Pi 5, learned in the 1b spike on the test Pi
 (2026-10-10), the 1b build, the 1c build, the picture split ([0022](../../../docs/decisions/0022-picture-hardware-and-software-apart.md)) and the display-tuning probe on the owner's Samsung QN43Q8F (2026-10-13, [0024](../../../docs/decisions/0024-display-tuning.md)), configuration snapshots (2026-10-13, [0025](../../../docs/decisions/0025-configuration-snapshots.md)) the calibration targets (2026-10-13, [0026](../../../docs/decisions/0026-calibration-targets.md); v2 2026-10-14, [0027](../../../docs/decisions/0027-calibration-targets-v2.md)) and the debug overlay build (2026-10-23, issues #123 to #127). The rules are not here; they have one home each:
 
 | Rules | Home |
@@ -140,13 +140,13 @@ the method in use, the request in force with the Pi's seconds left, and the last
 change it names. Prefer the console's **Test: turn off** over hand writes for anything you want to
 claim as the controller's behaviour.
 
-## Picture: the display's own settings and Photo Wall's
+## Picture: the display's own settings and Hearth's
 
 Two groups, set apart ([Player architecture › Picture settings](../../../docs/player-architecture.md#picture-settings-1c)):
-the display's own settings someone set in Photo Wall, which the controller writes over DDC/CI, and
-Photo Wall's own (contrast, colour temperature and gamma, beside the Display's light: the matched
+the display's own settings someone set in Hearth, which the controller writes over DDC/CI, and
+Hearth's own (contrast, colour temperature and gamma, beside the Display's light: the matched
 lux and the panel's black, [0028](../../../docs/decisions/0028-room-light.md)), which the Player
-applies. The print look's sliders and Photo Wall's brightness are gone: the room's light on the
+applies. The print look's sliders and Hearth's brightness are gone: the room's light on the
 Frame's paper dims the picture. **The paper match types the matched lux**: with the White pattern up
 (the TV's own white, through white balance, contrast and gamma only), hold a sheet of white paper
 beside the screen lit by daylight or a 6500 K lamp only, set the colour temperature until the two
@@ -178,8 +178,8 @@ preset before the gains it moves), reads before each write, writes only when the
 otherwise, and reads back; a choice the display does not list, or a level past its maximum, is
 not written (`not-taken`). It reads the set and offered codes again from time to time and
 reports their current values; a value changed on the display's buttons shows as "Changed on the
-display's buttons", left alone until that setting is set again in Photo Wall. A change that moves
-only Photo Wall's group runs no DDC/CI command.
+display's buttons", left alone until that setting is set again in Hearth. A change that moves
+only Hearth's group runs no DDC/CI command.
 
 **Power first.** Picture and power share the port's one DDC/CI channel. A waiting power command
 always goes before a waiting picture command, a picture command holds the port at most
@@ -191,7 +191,7 @@ finish"); time a real batch, `setvcp` and `capabilities` on the bench before tru
 
 From Central, `GET /v1/operator/frames/{id}/picture` (admin token) gives whether the display's
 list is known, one row per hardware setting (offered with its range and current value, the value
-set in Photo Wall, the last write's result with `before` and `after`), the Photo Wall values, and
+set in Hearth, the last write's result with `before` and `after`), the Hearth values, and
 whether the Player presented the latest change. In the database, `outputs.picture_report` is the
 Pi's latest picture report per port.
 
@@ -207,7 +207,7 @@ Frame bound and its Position saved, or it shows no photos). Note the values to r
 3. **Both groups at once:** on the Picture tab set Display (hardware) Brightness to 46 and Photo
    Wall (software) Brightness to 114 %, wait for Done; `$D getvcp 10 --terse` reads 46, the picture
    route says `taken` with `before` the old value, the base page reads "Brightness: display 46 % ·
-   Photo Wall 114 %", and the picture is visibly brighter than at 100 %.
+   Hearth 114 %", and the picture is visibly brighter than at 100 %.
 4. **Power during an ask:** restart the controller (`sudo systemctl restart
    photo-wall-display-controller`) with a display whose list is not cached (another identity, or
    delete the controller's `offered-*.json`), and press **Test: turn off** at once: the result comes
@@ -278,9 +278,9 @@ had sent that Frame at that moment, and judge the photo yourself; no algorithm d
    `…/picture-history` (newest first; `before=` pages back) and match the step he changed.
 3. **What each kind means** (the table is [0025](../../../docs/decisions/0025-configuration-snapshots.md#decision)):
    `sent-draft` is on the wall but not kept (he has not pressed Done); `sent-back` is the wall put
-   back after Revert or a closed tab; `sent-kept` and the `kept-*` kinds are what Photo Wall keeps.
+   back after Revert or a closed tab; `sent-kept` and the `kept-*` kinds are what Hearth keeps.
    Entries of one session share `session_id`. `unrecorded_change: true` means the stored values
-   changed outside Photo Wall since the newest kept entry.
+   changed outside Hearth since the newest kept entry.
 4. **Allow for the Pi.** An entry is what Central sent, not what the Pi confirmed: the Pi shows it
    seconds later, about 10 s for a signal range change, so a photo taken right after a change may
    still show the step before. A pattern the Pi dropped at its own 10 minutes still shows in the
@@ -317,7 +317,7 @@ tab is hidden (the picture session's idle limit, `central/displays/picture.py` `
    the sent entry it names and prints JSON; exit 0 a reading, 2 a refusal, 1 an error.
 2. **The stage is the entry's test pattern** (`reading.stage`), never your guess or the order he
    took them in: `target-pre-software` judges the display's own controls, `target-post-software`
-   the residual for Photo Wall's values. Say which you read, with the entry's `at` and picture
+   the residual for Hearth's values. Say which you read, with the entry's `at` and picture
    change.
 3. **What a reading holds** (`scripts/calibration_target/model.py` `Reading`, the vocabulary's one
    home):
@@ -348,8 +348,8 @@ tab is hidden (the picture session's idle limit, `central/displays/picture.py` `
 5. **Suggestions are his to make, never yours.** Pre-software: directions for the display's own
    controls (raise, lower, warmer, cooler, keep, `unsure` or `retake`, with the gap's size and its
    `spread`); name the
-   Samsung's menu item you think matches, and say it is your reading. Photo Wall does not record
-   those menus: ask him what he changed. Post-software: values for Photo Wall's contrast,
+   Samsung's menu item you think matches, and say it is your reading. Hearth does not record
+   those menus: ask him what he changed. Post-software: values for Hearth's contrast,
    colour temperature and gamma, or "no change", which is the best result (the target goes through
    those three only, decision 0028). **`keep` and "no change" are proven** (owner, 2026-10-14: "It shouldn’t say
    “change nothing” unless it can prove the system is perfectly calibrated. “Retake the photo” is

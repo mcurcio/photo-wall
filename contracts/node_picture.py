@@ -1,4 +1,4 @@
-"""One HDMI port's picture: the display's own settings and Photo Wall's, each on its own
+"""One HDMI port's picture: the display's own settings and Hearth's, each on its own
 (decision 0022; the picture split, slice S1). Stdlib and contracts only: the Pi runs it.
 
 Two documents ride the Node bus's `display` store line beside the Output document and report
@@ -8,8 +8,8 @@ Output:
 - The **picture document** (Central -> Pi, the display line's desired bucket, key
   `picture_document_key(output_id)`): `picture_change`, which rises whenever anything below it
   changes and never with the Output document's `change`; `hardware`, the display settings someone
-  set in Photo Wall, by MCCS code (an absent code is "as the display has it": nothing is written);
-  `software`, Photo Wall's group (contrast, colour temperature and gamma), always all present;
+  set in Hearth, by MCCS code (an absent code is "as the display has it": nothing is written);
+  `software`, Hearth's group (contrast, colour temperature and gamma), always all present;
   `light`, the Display's light (`DisplayLight`: the matched lux and the panel's black, the fixed
   point the Player's physics dims from); `correction` (schema major 13, decision 0041), the
   Display's tone curves and colour matrix (contracts/display_correction.py), identity unless a setup
@@ -31,10 +31,10 @@ Display tuning (decision 0024, schema major 6) adds a third group and one sessio
   TEST_PATTERN_SECONDS after it first received that ask (its own clock alone), so a Central
   outage cannot leave it up; the report's `test_pattern_shown` names the ask the Player presented.
   Schema major 7 (calibration targets, decisions 0026 and 0027): the ask may name either calibration
-  target, the screen board drawn raw or through Photo Wall's steps.
+  target, the screen board drawn raw or through Hearth's steps.
 
 Rules this module owns (one home each):
-- the **picture list** (`PICTURE_LIST`): the only codes Photo Wall asks a display about, edits or
+- the **picture list** (`PICTURE_LIST`): the only codes Hearth asks a display about, edits or
   sends, each with ddcutil's English name (the console shows that name; it never crosses the wire);
 - the MCCS code's text form (`VCP_CODE_PATTERN`: two upper-case hex digits) and the value bounds
   (a level 0..LEVEL_MAX, a choice's value one byte);
@@ -314,7 +314,7 @@ class DisplayLight:
 
 @dataclass(frozen=True)
 class SoftwarePicture:
-    """Photo Wall's picture settings (the Display's software group), always all present: contrast,
+    """Hearth's picture settings (the Display's software group), always all present: contrast,
     colour temperature and gamma. Each at its neutral value changes nothing (NEUTRAL_SOFTWARE)."""
     contrast_percent: int
     colour_temperature_kelvin: int

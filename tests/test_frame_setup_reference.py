@@ -1,4 +1,4 @@
-"""The TV's own settings are set against pictures no adjustment of Photo Wall's reaches (docs/setup-requirements.md
+"""The TV's own settings are set against pictures no adjustment of Hearth's reaches (docs/setup-requirements.md
 D2): what the Player puts out for each of them is the picture's own codes. The shader is held to the same by
 `a_reference_picture_is_its_own_codes` in tests/native_fit_pass_harness.py."""
 from __future__ import annotations
@@ -22,7 +22,7 @@ from player.geometry import final_pixel
 SCREEN = Screen(3840, 2160, (400, 0, 3040, 2160), .25)
 PICTURES = {drawing: (tool, step, dark) for tool, entry in TOOLS.items() if entry.group == "tv" for step in StepId
             for dark in (False, True) for drawing in (reference.picture(tool, step, SCREEN, dark=dark),)}      # each once
-# Everything Photo Wall can do to a picture, far from neutral.
+# Everything Hearth can do to a picture, far from neutral.
 CORRECTION = DisplayCorrection(tone=tuple(tuple(round(TONE_MAX * (k / (TONE_KNOTS - 1)) ** power) for k in range(TONE_KNOTS))
                                           for power in (.7, 1.0, 1.4)),
                                matrix=(.9, .08, .02, .03, .95, .02, 0.0, .05, .95))

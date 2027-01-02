@@ -942,7 +942,7 @@ def test_an_avif_prepares(tmp_path, native_tools):
 
 @pytest.mark.parametrize("transfer", [16, 18])
 def test_a_pq_or_hlg_still_is_refused(tmp_path, native_tools, transfer):
-    """A5 case 4: Photo Wall does not tone-map HDR stills."""
+    """A5 case 4: Hearth does not tone-map HDR stills."""
     source = tmp_path / "original"
     heif_file(source, corners(), color_primaries=9, transfer_characteristics=transfer,
               matrix_coefficients=9)

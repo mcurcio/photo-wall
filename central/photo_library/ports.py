@@ -367,7 +367,7 @@ class LibraryWorkerStore(Protocol):
         ...
 
     def copy_sizes(self, asset_id: str) -> dict[MeasurableCopy, CopySize]:
-        """Every copy of this revision Photo Wall has measured (its photo row's `copies`).
+        """Every copy of this revision Hearth has measured (its photo row's `copies`).
         Empty for an id that is no photo's current revision."""
         ...
 

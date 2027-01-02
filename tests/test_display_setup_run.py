@@ -52,7 +52,7 @@ def run(world: SimulatedWorld, **start):
 
 
 def grey_error(world: SimulatedWorld) -> float:
-    """The largest error, as a share of white, of greys through Photo Wall's steps (the correction
+    """The largest error, as a share of white, of greys through Hearth's steps (the correction
     applied) against sRGB, measured on the simulated panel."""
     white = world.display.light_of((1.0, 1.0, 1.0))[1]
     black = world.display.light_of((0.0, 0.0, 0.0))[1]

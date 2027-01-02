@@ -628,7 +628,7 @@ def write_picture(conn: Any, display_id: UUID, record: PictureRecord, *, by: Act
     """Store `record.picture` on the Display and append `record` as its next kept picture history
     entry, in the caller's transaction (a failed append fails the Done or Copy): the one kept picture
     write. First, when the stored values differ from the Display's newest kept entry, the change
-    made outside Photo Wall is recorded (`picture_history.unrecorded_record`). A person's or a
+    made outside Hearth is recorded (`picture_history.unrecorded_record`). A person's or a
     measured setup's change (KEPT_DONE, KEPT_COPIED) also stands as `typed` in the setup by eye
     (`typed_picture_in`), so working its values out again leaves it alone. `by` stamps the Display and
     both entries. ValueError("picture_history_kind") unless `record` is KEPT_DONE, KEPT_COPIED or

@@ -2,7 +2,7 @@
 it.
 
 A **room light** is a real light in the house (daylight, the overheads, the bookshelf spotlight).
-Photo Wall only observes it: Central keeps which room lights exist and who reports each
+Hearth only observes it: Central keeps which room lights exist and who reports each
 (central/room_light/), and every Frame names the room lights it sees (contracts/frame_lighting.py).
 
 Three wire shapes:

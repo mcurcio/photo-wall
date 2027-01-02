@@ -57,7 +57,7 @@ NEAR_BLACK_STEPS: Final = tuple(range(1, 17))           # raw codes k of 255 bes
 
 # -- The code (a QR, the owner's idea; OpenCV's detector reads it) --
 
-CODE_PREFIX: Final = "PWCT3"               # the code text's first word: Photo Wall calibration target, v3
+CODE_PREFIX: Final = "PWCT3"               # the code text's first word: Hearth calibration target, v3
 QR_ERROR: Final = "m"                      # segno's error correction level (15 %)
 QR_QUIET_MODULES: Final = 4                # QR's quiet zone (ISO/IEC 18004), drawn white
 

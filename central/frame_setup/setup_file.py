@@ -112,7 +112,7 @@ def step_problem(step: StepId, words: StepWords, controls: Iterable[str]) -> str
 
 
 def path_problem(path: tuple[ToolId, ...]) -> str | None:
-    """Why `path` can't be walked: the TV comes before anything Photo Wall corrects, and once each."""
+    """Why `path` can't be walked: the TV comes before anything Hearth corrects, and once each."""
     groups = [TOOLS[tool].group for tool in path]
     if not path or len(set(path)) != len(path):
         return "it is empty, or has a tool twice"

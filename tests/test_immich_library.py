@@ -580,11 +580,11 @@ def test_an_edited_photo_is_fetched_as_its_edited_full_size_copy(tmp_path):
 
 
 @pytest.mark.parametrize(("media_type", "body"), [
-    ("image/gif", b"GIF89a" + bytes(64)),          # a type Photo Wall cannot read
+    ("image/gif", b"GIF89a" + bytes(64)),          # a type Hearth cannot read
     ("image/jpeg", None),                          # over the fetch limit
 ])
 def test_a_larger_copy_refused_keeps_the_preview_already_fetched(tmp_path, media_type, body):
-    """A later step Photo Wall cannot take (unsupported_media, asset_oversize) falls back to the
+    """A later step Hearth cannot take (unsupported_media, asset_oversize) falls back to the
     preview held instead of failing the job and deleting it. Mutation probe: re-raise every
     refusal and the job fails with nothing kept."""
     library = Library([asset(1)])
@@ -616,7 +616,7 @@ def test_a_first_copy_refused_is_still_a_failure(tmp_path):
 
 
 def test_with_no_full_size_copy_the_preview_held_is_kept_once(tmp_path):
-    """An unedited photo Photo Wall cannot read (HEIC, RAW) and full-size copies off: Immich
+    """An unedited photo Hearth cannot read (HEIC, RAW) and full-size copies off: Immich
     redirects `size=fullsize` to the preview, which is not downloaded again."""
     library = Library([asset(1)])
     copies(library, fullsize_redirect=f"/api/assets/{ref(1)}/thumbnail?size=preview&edited=false")

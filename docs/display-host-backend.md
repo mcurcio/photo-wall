@@ -575,7 +575,7 @@ covers the whole Output and goes when the restarted client binds.
 
 Why a solid buffer and not a small `wl_shm` one for the fallback: the solid buffer holds no pixels,
 and Weston returns before its plane search for it. Weston's DRM backend treats a small ARGB8888 shm
-buffer as a cursor-plane candidate. The Node runs Photo Wall's Weston
+buffer as a cursor-plane candidate. The Node runs Hearth's Weston
 ([packaging module](module-debian-packaging.md#weston)), whose plane masks are 64 bits wide: the
 HDMI-A-1 cursor plane (index 50) gets its own bit, `1 << 50`, and HDMI-A-1's primary (index 54)
 its own, so the Player's ground can be scanned out from the primary. Background: Debian's and
