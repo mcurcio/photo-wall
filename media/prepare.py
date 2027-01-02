@@ -109,7 +109,7 @@ class VideoRecipe(Model):
 
 @dataclass(frozen=True)
 class HouseRecipes:
-    """The recipes Photo Wall prepares by now, one per kind: what `Preparer` uses when no recipe
+    """The recipes Hearth prepares by now, one per kind: what `Preparer` uses when no recipe
     is given and what the media repository names copies by."""
 
     still: StillRecipe = StillRecipe()

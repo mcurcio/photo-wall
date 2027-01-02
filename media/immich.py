@@ -102,7 +102,7 @@ class LibraryLimits(Model):
 
 
 def reencode_thumbnail(data: bytes) -> bytes:
-    """Photo Wall's own JPEG of a library thumbnail, never the library's bytes.
+    """Hearth's own JPEG of a library thumbnail, never the library's bytes.
 
     The size is read from the header and checked before any decode; the output is a new image
     holding pixels only, so no EXIF, XMP, ICC or comment survives (R25).
@@ -640,7 +640,7 @@ class ImmichClient:
                      if (box := _face_box(row)) is not None)
 
     async def thumbnail(self, upstream_id: str, revision: AssetRevision) -> bytes:
-        """The edited thumbnail, re-encoded by Photo Wall; MediaError("asset_changed") when the
+        """The edited thumbnail, re-encoded by Hearth; MediaError("asset_changed") when the
         asset's revision moved (an unedited photo's revision is its checksum)."""
         try:
             upstream_id = canonical_uuid(upstream_id)
@@ -701,7 +701,7 @@ class ImmichClient:
                         fetched = await self._download(*_request(asset, step), path, created,
                                                        stop_at_preview=held is not None)
                     except MediaError as refused:
-                        # A larger copy Photo Wall cannot take (its type, its size) leaves the
+                        # A larger copy Hearth cannot take (its type, its size) leaves the
                         # copy already held: fall back to what Immich has (owner, 2026-10-09).
                         if kept is None or refused.code not in _LARGER_COPY_REFUSALS:
                             raise
