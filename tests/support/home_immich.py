@@ -16,6 +16,8 @@ from central.photo_library.own_show import OwnFrame, OwnLibrary, OwnShowSetup
 from central.wall_plan.fit import FitTarget
 from central.wall_plan.fit_settings import FitSettings
 from media.immich import ImmichClient
+from media.work.clip import Clip
+from media.work.model import NotDone
 
 LANDSCAPE, PORTRAIT = (1920, 1080), (1080, 1920)
 
@@ -42,6 +44,7 @@ class HomeImmich(Library):
         self.kept_out: dict[str, set[str]] = {}
         self.asks: list[dict] = []
         self.opened: list[str] = []
+        self.originals: dict[str, bytes] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -64,6 +67,11 @@ class HomeImmich(Library):
             return self.json({"assets": {"items": rows, "nextPage": None}})
         if path == "/api/faces":
             return self.json(self.faces.get(request.url.params["id"], []))
+        if path.endswith("/original") and (data := self.originals.get(path.split("/")[3])) is not None and "range" in request.headers:
+            start, last = map(int, request.headers["range"].removeprefix("bytes=").split("-"))
+            part = data[start:last + 1]
+            return httpx.Response(206, content=part, headers={
+                "content-range": f"bytes {start}-{start + len(part) - 1}/{len(data)}", "content-type": "video/mp4"})
         if path.endswith("/thumbnail"):
             return httpx.Response(200, content=preview(path), headers={"content-type": "image/jpeg"})
         return super().handle(request)
@@ -71,6 +79,17 @@ class HomeImmich(Library):
     def open(self, secret: ConnectionSecret) -> ImmichClient:
         self.opened.append(secret.api_key.get_secret_value())
         return ImmichClient.for_connection(secret, transport=httpx.MockTransport(self.handle))
+
+
+class Nobody:
+    """`Clips` of a Pi without a service, in a library with no video that plays as it was recorded."""
+
+    async def clip(self, wanted) -> Clip:
+        raise NotDone("unreadable")
+
+    async def file(self, sha256: str):
+        raise NotDone("gone")
+        yield b""
 
 
 def preview(name: str) -> bytes:
@@ -93,4 +112,4 @@ def photos(*numbers: int, **changes) -> list[dict]:
             for number in numbers]
 
 
-__all__ = ["LANDSCAPE", "PORTRAIT", "HomeImmich", "face", "frame", "photos", "preview", "query", "ref", "setup"]
+__all__ = ["LANDSCAPE", "PORTRAIT", "HomeImmich", "Nobody", "face", "frame", "photos", "preview", "query", "ref", "setup"]

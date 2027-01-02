@@ -12,7 +12,7 @@ import sys
 import httpx
 import pytest
 from PIL import Image
-from support.home_immich import PORTRAIT, HomeImmich, face, frame, photos, query, ref, setup
+from support.home_immich import PORTRAIT, HomeImmich, Nobody, face, frame, photos, query, ref, setup
 
 from appliance.content.content import Content
 from appliance.content.files import ContentFiles
@@ -46,7 +46,7 @@ MATT = Asker(kind="person", name="matt")
 class Pi:
     """Content, what it stated last, and a Player that shows what it is told to."""
 
-    def __init__(self, directory, immich: HomeImmich, clips=None) -> None:
+    def __init__(self, directory, immich: HomeImmich, clips=lambda service: Nobody()) -> None:
         self.directory, self.immich = directory, immich
         self.states: list[tuple[NodeQueues | None, ContentStatus]] = []
         self.clock = ManualClock(1_800_000_000)
@@ -823,10 +823,8 @@ def test_a_photo_is_measured_where_no_heic_decoder_is_registered(tmp_path):
     assert said.stdout.strip() == "(16, 9)", said.stderr
 
 
-def test_a_source_of_videos_alone_asks_for_nothing(tmp_path):
-    immich = HomeImmich(photos(1, 2))
-    assert kept(tmp_path, immich, setup(source=query(media_types=("video",)))) == set()
-    assert immich.asks == []
+def test_a_source_of_videos_alone_shows_no_photo(tmp_path):
+    assert kept(tmp_path, HomeImmich(photos(1, 2)), setup(source=query(media_types=("video",)))) == set()
 
 
 # Served to the Player -------------------------------------------------------------------------------------

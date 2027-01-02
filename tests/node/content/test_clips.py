@@ -11,14 +11,17 @@ import pytest
 from node.content.test_content import Pi, show_now
 from node.content.test_content_and_player import House
 from pydantic import SecretStr
-from support.home_immich import HomeImmich, photos, query, ref, setup
+from support.home_immich import HomeImmich, Nobody, photos, query, ref, setup
 from test_executor_node_queue import Alone
+from test_media_as_recorded import PLAIN
 
-from appliance.content.making.clips import REFUSED_IN_A_ROW
+from appliance.content.files import ContentFiles
+from appliance.content.making.clips import REFUSED_IN_A_ROW, OwnFirst
 from appliance.content.server import serve
 from appliance.content.shelf import CLIPS_TOLD, whole_turn
 from central.photo_library.own_show import MediaService, Scene, encode_own_setup
 from contracts.node_queue import Add, NewItem, Place, Remove
+from media.work.as_recorded import AsRecorded
 from media.work.clip import Clip
 from media.work.model import NotDone
 
@@ -33,7 +36,7 @@ def quick(monkeypatch):
 
 
 def videos(*numbers: int, **changes) -> list[dict]:
-    return photos(*numbers, kind="VIDEO", originalMimeType="video/mp4", duration=10_000, **changes)
+    return photos(*numbers, kind="VIDEO", originalMimeType="video/mp4", **{"duration": 10_000, **changes})
 
 
 class Studio:
@@ -46,9 +49,9 @@ class Studio:
         if opened:
             self.opened.set()
 
-    def __call__(self, service: MediaService):
-        assert service == SERVICE
-        return self
+    def __call__(self, service: MediaService | None):
+        assert service in (None, SERVICE)
+        return Nobody() if service is None else self
 
     async def clip(self, wanted) -> Clip:
         show = wanted.video.upstream_id
@@ -104,15 +107,15 @@ def test_photos_go_on_while_clips_are_made_and_a_clip_joins_when_it_is_ready(tmp
     asyncio.run(check())
 
 
-def test_without_a_media_service_it_picks_photos_alone(tmp_path):
+def test_without_a_media_service_photos_fill_the_queue_where_no_video_plays_as_it_is(tmp_path):
     studio = Studio()
     pi = Pi(tmp_path, HomeImmich([*photos(*range(1, 20)), *videos(*range(50, 90))]), studio)
 
     async def check():
         async with pi.running():
             pi.content.take(given(media=None))
-            await pi.until(lambda: len(pi.ids()) >= 8)
-            assert not any(map(is_video, pi.view().items)) and studio.asked == []
+            await pi.until(lambda: len(pi.ids()) >= 8 and pi.status.state == "holding")
+            assert not any(item.ready == "yes" for item in pi.view().items if is_video(item)) and studio.asked == []
     asyncio.run(check())
 
 
@@ -330,7 +333,7 @@ def test_photos_go_on_past_clips_that_cannot_be_fetched(tmp_path, taken):
             studio.away = True
             if taken:
                 pi.content.take(given(source=PHOTOS, seconds=10, media=None))
-                assert [item.why for item in pi.view().items[:4]] == ["needs-a-media-service"] * 4
+                await pi.until(lambda: [item.why for item in pi.view().items[:4]] == ["needs-a-media-service"] * 4)
             assert len(set(await house.go(120)) - {ref(number) for number in range(100, 104)}) >= 8
     asyncio.run(check())
 
@@ -391,7 +394,7 @@ def test_a_library_of_videos_nobody_converts_is_gone_through_slowly(tmp_path, mo
     monkeypatch.setattr("appliance.content.making.clips.AGAIN", (60,))
     studio = Studio()
     studio.refuses = {ref(number): "unreadable" for number in range(50, 90)}
-    pi = Pi(tmp_path, HomeImmich(videos(*range(50, 90))), studio)
+    pi = Pi(tmp_path, HomeImmich([*videos(*range(50, 90)), *videos(95, width=1080, height=1920)]), studio)
 
     async def check():
         async with pi.running():
@@ -399,6 +402,10 @@ def test_a_library_of_videos_nobody_converts_is_gone_through_slowly(tmp_path, mo
             await pi.until(lambda: len(studio.asked) == REFUSED_IN_A_ROW)
             await asyncio.sleep(.2)
             assert len(studio.asked) == REFUSED_IN_A_ROW
+            assert pi.status.state == "none-found" and pi.view().picks == "none-found"
+            asked_for(pi, 95)                                    # which the Node does not pick: it does not fit the Frame
+            await pi.until(lambda: pi.view().items[0].ready == "yes")
+            assert pi.status.state == "holding"
     asyncio.run(check())
 
 
@@ -438,4 +445,147 @@ def test_the_picture_on_screen_stays_until_a_show_nows_first_clip_is_here(tmp_pa
             assert set(await house.go(40)) == {up}, "longer than its own turn"
             monkeypatch.setattr(pi.content, "file", fetch)
             assert (await house.go(8))[-1] in {ref(number) for number in range(50, 60)}
+    asyncio.run(check())
+
+
+# As it was recorded (0071) --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("service", [None, SERVICE])
+def test_the_pi_plays_a_video_as_it_was_recorded_by_itself_and_leaves_the_others_to_a_service(tmp_path, service):
+    """Mutation probe: ask the service first."""
+    immich, studio = HomeImmich([*photos(*range(1, 30)), *videos(50, 51, duration=2000)]), Studio()
+    immich.originals = {ref(50): PLAIN.read_bytes(),
+                        ref(51): b"no such video"}
+    files = ContentFiles(tmp_path)
+    own = AsRecorded(lambda: immich.open(files.setup()[0].library.secret()))
+    pi = Pi(tmp_path, immich, lambda media: OwnFirst(own, None if media is None else studio))
+
+    async def check():
+        async with pi.running():
+            pi.content.take(given(source=PHOTOS, media=service))
+            await pi.until(lambda: len(pi.ids()) >= 8)
+            asked_for(pi, 50, 51)
+            await pi.until(lambda: {item.ready for item in pi.view().items[:2]} <= {"yes", "cannot"})
+            plain, other = pi.view().items[:2]
+            assert (plain.ready, plain.why) == ("yes", None)
+            assert (other.ready, other.why) == (("cannot", "needs-a-media-service") if service is None else ("yes", None))
+            assert studio.asked == ([] if service is None else [ref(51)])
+            told = {item.id: item.variant for item in pi.queue().items}
+            data = b"".join([part async for part in (await pi.content.file(told[plain.id].path)).parts])
+            assert hashlib.sha256(data).hexdigest() == told[plain.id].sha256 and len(data) == told[plain.id].size
+
+            pi.content.take(given(source=PHOTOS, media=SERVICE if service is None else None))
+            await pi.until(lambda: pi.view().items[1].ready == ("yes" if service is None else "cannot"))
+            await pi.until(lambda: pi.view().items[0].ready == "yes")
+    asyncio.run(check())
+
+
+def test_after_a_restart_a_clip_is_made_again_once_the_player_asks_for_it(tmp_path):
+    immich = HomeImmich([*photos(*range(1, 30)), *videos(50, duration=2000)])
+    immich.originals = {ref(50): PLAIN.read_bytes()}
+
+    def started() -> Pi:
+        own = AsRecorded(lambda: immich.open(setup().library.secret()))
+        return Pi(tmp_path, immich, lambda media: OwnFirst(own, None))
+
+    async def first():
+        pi = started()
+        async with pi.running():
+            pi.content.take(given(source=PHOTOS, media=None))
+            await pi.until(lambda: len(pi.ids()) >= 8)
+            asked_for(pi, 50)
+            await pi.until(lambda: pi.view().items[0].ready == "yes")
+
+    async def then():
+        pi = started()
+        async with pi.running():
+            await pi.until(lambda: pi.queue().items)
+            path = pi.queue().items[0].variant.path
+            assert await pi.content.file(path) is None
+            assert pi.view().items[0].ready == "working"
+            await pi.until(lambda: pi.view().items[0].ready == "yes")
+            assert await pi.content.file(path) is not None
+    asyncio.run(first())
+    asyncio.run(then())
+
+
+def test_videos_that_cannot_be_taken_now_are_not_read_in_the_library(tmp_path, monkeypatch):
+    """Mutation probe: ask the library for videos whatever waits for its clip."""
+    monkeypatch.setattr("appliance.content.making.clips.AGAIN", (60,))
+    immich, reads = HomeImmich([*photos(*range(1, 20)), *videos(*range(50, 500))]), []
+    answer = immich.handle
+    immich.handle = lambda request: (reads.append(request.url.path), answer(request))[1]
+    pi = Pi(tmp_path, immich)
+
+    async def check():
+        async with pi.running():
+            pi.content.take(given(media=None))
+            await pi.until(lambda: len(pi.ids()) >= 8)
+            await asyncio.sleep(.1)
+            assert sum(path.startswith("/api/assets/") and path.count("/") == 3 for path in reads) < 60
+    asyncio.run(check())
+
+
+class Says:
+    """`Clips` that answers every ask with one reason, or with a clip."""
+
+    def __init__(self, reason: str | None) -> None:
+        self.reason, self.asked = reason, 0
+
+    async def clip(self, wanted) -> Clip:
+        self.asked += 1
+        if self.reason is not None:
+            raise NotDone(self.reason)
+        return Clip(sha256="a" * 64, size=1, width=2, height=2, duration=1)
+
+    async def file(self, sha256: str):
+        if self.reason is not None:
+            raise NotDone(self.reason)
+        yield b"clip"
+
+
+@pytest.mark.parametrize("own, service, said", [
+    ("unreadable", None, None), ("lost", None, None), ("library-away", None, None), ("gone", None, "gone"), ("unreadable", "busy", "busy")])
+def test_whatever_the_pi_cannot_make_is_asked_of_the_service_unless_it_is_gone(own, service, said):
+    async def check():
+        try:
+            await OwnFirst(Says(own), Says(service)).clip(None)
+        except NotDone as no:
+            return no.reason
+    assert asyncio.run(check()) == said
+
+
+@pytest.mark.parametrize("own, service, said", [("gone", None, None), ("gone", "lost", "gone"), ("gone", "gone", "gone"), ("library-away", None, "library-away")])
+def test_a_file_nobody_hands_over_is_made_again(own, service, said):
+    async def check():
+        try:
+            assert [part async for part in OwnFirst(Says(own), Says(service)).file("a" * 64)] == [b"clip"]
+        except NotDone as no:
+            return no.reason
+    assert asyncio.run(check()) == said
+
+
+def test_what_was_refused_as_the_service_came_is_asked_of_the_service(tmp_path):
+    """Mutation probe: take a refusal whoever it came from."""
+    studio, own, go = Studio(), Says("unreadable"), asyncio.Event()
+
+    async def held(wanted):
+        await go.wait()
+        raise NotDone("unreadable")
+    own.clip = held
+    pi = Pi(tmp_path, HomeImmich([*photos(*range(1, 20)), *videos(50)]), lambda media: own if media is None else studio)
+
+    async def check():
+        async with pi.running():
+            pi.content.take(given(source=PHOTOS, media=None))
+            await pi.until(lambda: len(pi.ids()) >= 8)
+            asked_for(pi, 50)
+            await pi.until(lambda: pi.view().items[0].ready == "working")
+            await asyncio.sleep(.05)
+            go.set()
+            await asyncio.sleep(0)
+            pi.content.take(given(source=PHOTOS))
+            await pi.until(lambda: pi.view().items[0].ready in ("yes", "cannot"))
+            assert pi.view().items[0].ready == "yes" and studio.asked == [ref(50)]
     asyncio.run(check())

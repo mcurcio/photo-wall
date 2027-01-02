@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import io
 import json
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -78,6 +79,7 @@ THUMBNAIL_PIXELS = 4_000_000
 THUMBNAIL_EDGE = 320
 _THUMBNAIL_FORMATS = ("JPEG", "PNG", "WEBP")
 _THUMBNAIL_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+_CONTENT_RANGE = re.compile(r"bytes ([0-9]{1,18})-[0-9]{1,18}/([0-9]{1,18})")
 
 _PREPARED = PreparationLimits()   # the one home of the size bounds a fetch also checks
 
@@ -792,6 +794,58 @@ class ImmichClient:
                 return _Fetched(path=destination, copy=copy, media_type=media_type, size=size,
                                 sha256=digest.hexdigest())
         raise MediaError("upstream_redirect", "incompatible")
+
+    async def unchanged(self, asset: LibraryAsset) -> None:
+        """MediaError unless the library shows it as it was when it was chosen."""
+        await self._current(asset.upstream_id, asset.revision)
+
+    async def original_part(self, asset: LibraryAsset, start: int, count: int) -> tuple[bytes, int]:
+        """At most `count` bytes of the file as it was recorded, and how many it has. MediaError."""
+        part = bytearray()
+        async with self._original(asset, start, start + count) as (response, total):
+            async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                part += chunk
+                if len(part) > count:
+                    raise MediaError("range_refused", "incompatible")
+        return bytes(part), total
+
+    async def original_bytes(self, asset: LibraryAsset, start: int, stop: int) -> AsyncGenerator[bytes, None]:
+        """The file as it was recorded, from `start` to `stop`, as fast as they are taken. MediaError, also for a
+        file that ends before."""
+        left = stop - start
+        async with self._original(asset, start, stop) as (response, _):
+            async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                left -= len(chunk)
+                if left < 0:
+                    break
+                yield chunk
+        if left:
+            raise MediaError("asset_integrity")
+
+    @contextlib.asynccontextmanager
+    async def _original(self, asset: LibraryAsset, start: int, stop: int
+                        ) -> AsyncGenerator[tuple[httpx.Response, int], None]:
+        """Immich's answer to a range of an original, and the whole file's size. A server in between that
+        gives no ranges is refused before it sends a whole video."""
+        path, params = _request(asset, "original")
+        try:
+            async with self._client.stream(
+                "GET", path, params=params, headers={"Range": f"bytes={start}-{stop - 1}"}, follow_redirects=False,
+                timeout=self._request_timeout(self.library_limits.fetch_seconds),
+            ) as response:
+                if response.status_code in (200, 416):
+                    raise MediaError("range_refused", "incompatible")
+                if response.status_code != 206:
+                    self._status(response, original=True)
+                self._length(response)
+                said = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
+                if said is None or int(said[1]) != start:
+                    raise MediaError("range_refused", "incompatible")
+                yield response, int(said[2])
+        except httpx.TimeoutException:
+            raise MediaError("upstream_timeout") from None
+        except httpx.HTTPError:
+            raise MediaError("upstream_unavailable") from None
 
     # stacks (C9): Immich's timeline hides stacked copies -------------------------------------
 

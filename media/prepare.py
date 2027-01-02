@@ -35,7 +35,7 @@ from contracts.models import Digest, Model, Positive
 from contracts.playback_profile import PI_5, PlaybackProfile
 from contracts.time import Clock, SystemClock
 from media.library_client import FetchedRendition
-from media.limits import STILL_FORMATS, PreparationLimits
+from media.limits import LENGTHS_AGREE, STILL_FORMATS, PreparationLimits
 from media.models import MediaError
 from media.srgb import icc_kind, srgb_pixels
 from media.still_header import refuse_other_colours
@@ -826,7 +826,7 @@ class Preparer:
                 because: tuple[Mismatch, ...] | None = None
                 if isinstance(recipe, VideoRecipe):
                     source = self._video(await self._probe(original, deadline))
-                    if duration is None or abs(source.duration - duration) > .15:
+                    if duration is None or abs(source.duration - duration) > LENGTHS_AGREE:
                         raise MediaError("metadata_mismatch", "incompatible")
                     because = mismatches(source, recipe.profile, size_bytes=size, keyframe_gap=
                                          await self._keyframe_gap(original, source.duration, deadline))

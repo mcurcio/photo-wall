@@ -14,6 +14,7 @@ from typing import Final
 
 from appliance.content.content import Content, Library
 from appliance.content.files import ContentFiles
+from appliance.content.making.clips import ClipsOf, OwnFirst
 from appliance.content.making.making import Workshops
 from appliance.content.server import serve
 from central.photo_library.media_service import MediaService
@@ -54,6 +55,7 @@ from contracts.own_show import (
 from contracts.time import SystemClock
 from contracts.wire_model import decoded
 from media.immich import ImmichClient, LibraryLimits
+from media.work.as_recorded import AsRecorded
 from media.work.client import AskedOf
 from nodeapi.buffers import KeyTable, Slice, event_buffer, state_bucket
 from nodeapi.envelope import MethodCall
@@ -125,6 +127,16 @@ def _service(service: MediaService) -> AskedOf:
     return AskedOf(service.url, service.key.get_secret_value())
 
 
+def own_first(files: ContentFiles, library: Callable[[ConnectionSecret], Library]) -> ClipsOf:
+    """Clips as this Pi has them: of its library as it is set up now."""
+    def opened() -> Library | None:
+        setup, _ = files.setup()
+        return None if setup is None else library(setup.library.secret())
+
+    own = AsRecorded(opened)
+    return lambda service: OwnFirst(own, None if service is None else _service(service))
+
+
 async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_MEDIA_PORT,
               library: Callable[[ConnectionSecret], Library] = _library) -> None:
     """Until cancelled."""
@@ -136,7 +148,7 @@ async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_M
 
     content = Content(files, library, state, clock=SystemClock(),
                       make=Workshops(AskedOf(Path(MEDIA_WORK_SOCKET)),
-                                     _service), clips=_service)
+                                     _service), clips=own_first(files, library))
     session = content_session(answers_of(content), loop, url)
 
     def presents(_key: str, raw: bytes) -> None:

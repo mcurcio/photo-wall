@@ -7,7 +7,7 @@ fit rule judges the rest as even."""
 from __future__ import annotations
 
 import hashlib
-from collections.abc import AsyncGenerator, Collection
+from collections.abc import AsyncGenerator, Callable, Collection
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -99,16 +99,18 @@ def videos_alone(query: SourceQuery) -> bool:
 
 
 async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: OwnFrame, *, now: float,
-               have: Collection[str], videos: bool = False) -> AsyncGenerator[Chosen, None]:
-    """One ask's photos for the Scene on the Frame, and its `videos` where they can be had, as they are judged; none of `have` (upstream ids), which the
-    caller may add to between two. LibraryUnavailable when Immich does not answer or refuses, and
+               have: Collection[str], videos: Callable[[], bool]) -> AsyncGenerator[Chosen, None]:
+    """One ask's photos for the Scene on the Frame, and its videos for as long as `videos` says that one more can be
+    taken, as they are judged; none of `have` (upstream ids), which the caller may add to between two. LibraryUnavailable when Immich does not answer or refuses, and
     ChosenItemGone when it has lost what the source names."""
-    query = scene.query if videos else _without_videos(scene.query)
+    query = scene.query if videos() else _without_videos(scene.query)
     if query is None:
         return
     never = set(setup.never)
     for item in await library.some_at_random(query, window_of(query, now, setup.zone), ASKED_AT_ONCE):
         if item.upstream_id in have or item.upstream_id in never or not _right_shape(item, frame, setup):
+            continue
+        if item.kind == "video" and not videos():
             continue
         asset = await _playable(library, setup, query, item.upstream_id)
         if asset is None:
@@ -119,10 +121,9 @@ async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: 
         yield Chosen(asset=asset, crop=crop)
 
 
-async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str, *,
-                       videos: bool = False) -> Chosen:
+async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str) -> Chosen:
     """The photo someone asked for, whatever the Scene's source and rules say of it: one that does not fit the
-    Frame is cropped at its middle. `videos` as `find`. CannotShow; LibraryUnavailable as `find`."""
+    Frame is cropped at its middle. CannotShow; LibraryUnavailable as `find`."""
     anything = SourceQuery(connection_ref=setup.library.connection_ref, partners=True)
     try:
         item, revision = await library.revision_now(canonical_uuid(show))
@@ -132,8 +133,6 @@ async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFra
         if isinstance(error.problem, UnexpectedAnswer) and error.problem.detail != "forbidden":
             raise CannotShow("gone") from None
         raise
-    if item.kind == "video" and not videos:
-        raise CannotShow("needs-a-media-service")
     if item.kind is None:
         raise CannotShow("not-a-photo")
     entry = _entry(setup, anything, item.model_copy(update={"stack_primary": None}), revision)

@@ -35,7 +35,7 @@ large as a dozen photos. Whatever lies past them it is told of, so a clip it can
 
 class Made(Model):
     """An item's file, and where the Node crops it; `shape`: what it was cropped by (choosing `shape_of`). `video`:
-    the file is a clip, which the media service keeps, made from this."""
+    the file is a clip, which whoever made it keeps, made from this."""
     variant: Variant
     crop: PhotoCrop
     shape: str
@@ -80,13 +80,14 @@ class Shelf(Model):
         """How many photos and videos there are to show."""
         return len({made.variant.sha256 for made in self.made.values() if isinstance(made, Made)})
 
-    def next_coming(self, queue: Queue, choice: str, resting: Callable[[LibraryAsset], bool]) -> LibraryAsset | None:
+    def next_coming(self, queue: Queue, choice: str, resting: Callable[[LibraryAsset, bool], bool]) -> LibraryAsset | None:
         """The first video whose clip is wanted, and not in `resting`; not one that was picked for another choice, nor
-        one with AHEAD clips made in front of it: the media service keeps only so many."""
+        one with AHEAD clips made in front of it: a media service keeps only so many."""
         ready = 0
         for item in queue.waiting:
             made = self.made.get(item.id)
-            if isinstance(made, Coming) and item.choice in (None, choice) and not resting(made.video):
+            if isinstance(made, Coming) and item.choice in (None, choice) and not resting(
+                    made.video, item.choice is not None):
                 return made.video
             ready += isinstance(made, Made) and made.video is not None
             if ready >= AHEAD:
@@ -156,10 +157,17 @@ class Shelf(Model):
                                if isinstance(made, Coming) and made.video == video})
 
     def without_clip(self, clip: Variant) -> Self:
-        """The media service keeps it no more: the items that still wait for their turn wait for it to be made again."""
+        """Whoever made it keeps it no more: the items that still wait for their turn wait for it to be made again."""
+        return self._clips_asked_again(lambda made: made.variant.key == clip.key)
+
+    def without_clips(self) -> Self:
+        """As `without_clip`, of every clip."""
+        return self._clips_asked_again(lambda _: True)
+
+    def _clips_asked_again(self, lost: Callable[[Made], bool]) -> Self:
         return self.with_made({item: Coming(video=made.video, crop=made.crop, shape=made.shape)
                                for item, made in self.clips_waiting().items() if isinstance(made, Made)
-                               and made.video is not None and made.variant.key == clip.key})
+                               and made.video is not None and lost(made)})
 
     def tried_again(self) -> Self:
         """Nothing is hopeless any more: what stood in the way may be gone."""

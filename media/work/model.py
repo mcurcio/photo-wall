@@ -27,6 +27,14 @@ def reason_of(error: MediaError) -> Reason:
     return "library-away" if error.code in _AWAY else "gone" if error.code in ("asset_changed", "asset_missing") else "unreadable"
 
 
+def last_word(error: MediaError) -> Reason:
+    """`reason_of`, where `unreadable` is the last word on a file: a full disk, or work that ran out of time, may go
+    better later."""
+    reason = reason_of(error)
+    passing = error.status == "unavailable" and error.code != "asset_unavailable"
+    return "lost" if reason == "unreadable" and passing else reason
+
+
 class NotDone(Exception):
     def __init__(self, reason: Reason) -> None:
         super().__init__(reason)
@@ -58,4 +66,5 @@ class MediaWork(Protocol):
         ...
 
 
-__all__ = ["PICTURE_BYTES", "PICTURE_RECIPE", "REASONS", "MediaWork", "NotDone", "Picture", "PictureWanted", "Reason", "reason_of"]
+__all__ = ["PICTURE_BYTES", "PICTURE_RECIPE", "REASONS", "MediaWork", "NotDone", "Picture", "PictureWanted", "Reason",
+           "last_word", "reason_of"]

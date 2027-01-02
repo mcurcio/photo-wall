@@ -9,7 +9,7 @@ import io
 import pytest
 from PIL import Image
 from pydantic import SecretStr
-from support.home_immich import PORTRAIT, HomeImmich, frame, photos, setup
+from support.home_immich import PORTRAIT, HomeImmich, Nobody, frame, photos, setup
 from test_immich_library import library_asset
 
 from appliance.content.content import Content
@@ -107,7 +107,7 @@ def test_a_show_now_is_looked_for_at_once_though_a_picture_takes_long(tmp_path):
 
     async def go() -> None:
         immich = HomeImmich(photos(1, 2, 3))
-        content = Content(ContentFiles(tmp_path), immich.open, lambda *_: None, clock=ManualClock(1_800_000_000), make=make)
+        content = Content(ContentFiles(tmp_path), immich.open, lambda *_: None, clock=ManualClock(1_800_000_000), clips=lambda service: Nobody(), make=make)
         running = asyncio.create_task(content.run())
         content.take(encode_own_setup(setup()))
         async with asyncio.timeout(10):
@@ -155,7 +155,7 @@ def test_content_asks_for_its_frames_pixels_of_the_service_in_its_setup(tmp_path
 
     async def go() -> None:
         immich = HomeImmich([*photos(1, 2), *photos(3, 4, width=2160, height=3840)])
-        content = Content(ContentFiles(tmp_path), immich.open, lambda *_: None, clock=ManualClock(1_800_000_000), make=make)
+        content = Content(ContentFiles(tmp_path), immich.open, lambda *_: None, clock=ManualClock(1_800_000_000), clips=lambda service: Nobody(), make=make)
         running = asyncio.create_task(content.run())
         content.take(encode_own_setup(setup(frame(), frame("hdmi2", PORTRAIT), media=SERVICE)))
         async with asyncio.timeout(10):
