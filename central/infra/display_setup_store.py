@@ -56,7 +56,7 @@ from central.display_setup.views import (
 from central.displays.ports import DisplayRefused
 from central.infra.display_store import SEEN_DISPLAY_JOIN
 from central.infra.frame_lighting_store import PgHouseLock
-from central.infra.frame_setup_rows import NEEDS_LAMPS
+from central.infra.frame_setup_rows import NEEDS_LAMPS, SITTING_LIVE
 from central.infra.lamp_tables import lamp_tables_in
 from central.infra.light_sensor_judge import HOST_LINE
 from central.infra.node_link_latest import latest_values_in
@@ -141,8 +141,7 @@ class PgDisplaySetup:
             if conn.execute("SELECT 1 FROM display_setup_runs WHERE display_id=%s AND state = ANY(%s)",
                             (frame["display_id"], list(_OPEN))).fetchone() is not None:
                 raise DisplayRefused("run_open", 409)
-            if conn.execute(f"SELECT 1 FROM frame_setup_sittings WHERE {NEEDS_LAMPS} AND lease_until > %s"  # noqa: S608
-                           ,
+            if conn.execute(f"SELECT 1 FROM frame_setup_sittings WHERE {NEEDS_LAMPS} AND {SITTING_LIVE}",  # noqa: S608
                             (_CLOCK.now_in(conn),)).fetchone() is not None:
                 raise DisplayRefused("lamps_busy", 409)
             session = frame["picture_session"]
@@ -326,7 +325,7 @@ class PgDisplaySetup:
             row = conn.execute("SELECT run_id, lamp_asks FROM display_setup_runs WHERE lamp_asks IS NOT NULL"
                                " AND state = ANY(%s) ORDER BY started_at DESC LIMIT 1", (list(_OPEN),)).fetchone()
             sitting = conn.execute("SELECT sitting_id, lamp_asks, lease_until FROM frame_setup_sittings"
-                                   " WHERE lamp_asks IS NOT NULL AND lease_until > %s ORDER BY lamps_at DESC LIMIT 1",
+                                   f" WHERE lamp_asks IS NOT NULL AND {SITTING_LIVE} ORDER BY lamps_at DESC LIMIT 1",
                                    (_CLOCK.now_in(conn),)).fetchone() if row is None else None
         if sitting is not None:
             return LampAsks(run=str(sitting["sitting_id"]), until=int(sitting["lease_until"]),

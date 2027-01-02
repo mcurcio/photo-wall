@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -78,8 +78,20 @@ class SetupAnswer(Model):
 
 
 class SetupHere(Model):
-    """POST …/setup/here (the open page, each second) and …/setup/stop."""
+    """POST …/setup/here: the open page, each second."""
     sitting_id: UUID
+
+
+class SetupStop(Model):
+    """POST …/setup/stop. `left`: nobody pressed Stop, the page was left."""
+    sitting_id: UUID
+    left: bool = False
+
+
+class SettingSaid(Model):
+    """PUT …/setup/said: what the person says of one line of the TV's checklist, as they say it."""
+    control: str = Field(min_length=1, max_length=64)
+    said: LineSaid
 
 
 class HoldChange(Model):
@@ -195,6 +207,18 @@ class EndedView(Model):
     next: ToolId | None
 
 
+ClosedBy = Literal["left", "silent", "display-gone"]
+
+
+class ClosedView(Model):
+    """The tool used last, when it closed with nobody's Stop: its page was left, its page said nothing for the length
+    of a lease, or the display it was used on went away. `same_display`: that one is on the Frame now."""
+    tool: ToolId
+    why: ClosedBy
+    at: float
+    same_display: bool
+
+
 class SetupView(Model):
     """A Frame's setup: every tool, and the one the first evening goes on with (`next`; None: it is done).
     `ended`: in the answer that ended a tool, how."""
@@ -210,6 +234,7 @@ class SetupView(Model):
     hold: HoldView | None
     light_changes: LightChanges         # what a lamp that changes does to a card match here
     ended: EndedView | None = None
+    closed: ClosedView | None = None    # while no tool is open
 
 
 def tools_view(house: House, file: SetupFile) -> tuple[SetupToolView, ...]:
@@ -280,6 +305,7 @@ def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | No
     lines: tuple[ChecklistLineView, ...] = ()
     if known.control == "checklist":
         said = next((match.seen.lines for match in reversed(house.matches) if isinstance(match.seen, SettingsSeen)), {})
+        said = {**said, **house.said}
         lines = tuple(ChecklistLineView(control=line.control, name=controls[line.control].name, path=controls[line.control].path,
                                         value=line.value, why=line.why, said=said.get(line.control), no_picture=line.no_picture)
                       for line in file.checklist if (not line.causes if step not in _CAUSES else _CAUSES[step] in line.causes))
@@ -324,7 +350,7 @@ def no_display_view(frame_id: str) -> SetupView:
 
 
 def setup_view(frame_id: str, display_name: str | None, house: House, file: SetupFile, *, sitting: SittingView | None,
-               hold: Hold | None, ended: EndedView | None = None) -> SetupView:
+               hold: Hold | None, ended: EndedView | None = None, closed: ClosedView | None = None) -> SetupView:
     known = facts(house)
     worked, path = known.worked, file.paths[FIRST_EVENING]
     return SetupView(
@@ -333,9 +359,9 @@ def setup_view(frame_id: str, display_name: str | None, house: House, file: Setu
         room_off=worked is not None and worked.room is not None and worked.room.failed,
         unproved=worked is not None and worked.state.unchecked, sitting=sitting,
         hold=None if hold is None or hold.until <= house.now else HoldView(
-            brighter=hold.brighter, warmer=hold.warmer, until=hold.until), light_changes=house.light_changes, ended=ended)
+            brighter=hold.brighter, warmer=hold.warmer, until=hold.until), light_changes=house.light_changes, ended=ended, closed=closed)
 
 
-__all__ = ["ButtonView", "ChecklistLineView", "EndedView", "HoldChange", "HoldView", "LightChangesChange", "SetupAnswer", "SetupHere", "SetupLightView",
-           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "ended_view", "no_display_view",
+__all__ = ["ButtonView", "ChecklistLineView", "ClosedBy", "ClosedView", "EndedView", "HoldChange", "HoldView", "LightChangesChange", "SettingSaid", "SetupAnswer", "SetupHere", "SetupLightView",
+           "SetupOpen", "SetupRefusal", "SetupStop", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "ended_view", "no_display_view",
            "setup_view", "sitting_view", "step_view", "tools_view"]

@@ -155,6 +155,13 @@ export interface CloseLight {
   up_mm: number;
 }
 
+export interface ClosedView {
+  at: number;
+  same_display: boolean;
+  tool: ToolId;
+  why: "left" | "silent" | "display-gone";
+}
+
 export type Closeness = "close" | "rough" | "beyond";
 
 export interface ColourLineView {
@@ -1151,6 +1158,11 @@ export interface SetStay {
   stays?: number | null;
 }
 
+export interface SettingSaid {
+  control: string;
+  said: "done" | "not-on-tv" | "greyed-out";
+}
+
 export interface SetupAnswer {
   answer: Answer;
   sequence: number;
@@ -1200,6 +1212,11 @@ export interface SetupStepView {
   wrong: Sketch[];
 }
 
+export interface SetupStop {
+  left?: boolean;
+  sitting_id: string;
+}
+
 export interface SetupToolView {
   about: string;
   at: number | null;
@@ -1213,6 +1230,7 @@ export interface SetupToolView {
 }
 
 export interface SetupView {
+  closed?: ClosedView | null;
   display_name: string | null;
   ended?: EndedView | null;
   first_evening: ToolId[];
@@ -2081,6 +2099,12 @@ export const LIMITS = {
   SetStay: {
     item: {
       pattern: "^[a-z0-9]{1,32}$",
+    },
+  },
+  SettingSaid: {
+    control: {
+      maxLength: 64,
+      minLength: 1,
     },
   },
   SetupAnswer: {

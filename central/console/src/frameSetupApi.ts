@@ -1,5 +1,5 @@
 import { apiWrite } from "./apiWrite.js";
-import type { HoldChange, LightChangesChange, SetupAnswer, SetupHere, SetupOpen, SetupView } from "./generated/contract";
+import type { HoldChange, LightChangesChange, SettingSaid, SetupAnswer, SetupHere, SetupOpen, SetupStop, SetupView } from "./generated/contract";
 
 /*
  * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decisions 0048, 0066). Every one answers
@@ -25,7 +25,9 @@ export const openSetup = (frameId: string, body: SetupOpen): Promise<SetupRead> 
 export const answerSetup = (frameId: string, body: SetupAnswer): Promise<SetupRead> => call(frameId, "POST", "/answer", body);
 /** The open page, each second: keeps the tool open and says what changed. */
 export const stayInSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/here", body);
-export const stopSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/stop", body);
+export const stopSetup = (frameId: string, body: SetupStop): Promise<SetupRead> => call(frameId, "POST", "/stop", body);
+/** What is said of one of the TV's settings, kept at once: the list itself is handed in by its button. */
+export const saySetting = (frameId: string, body: SettingSaid): Promise<SetupRead> => call(frameId, "PUT", "/said", body);
 /** What a light that changes does to a match at this Frame, from now on. */
 export const chooseLightChanges = (frameId: string, body: LightChangesChange): Promise<SetupRead> =>
   call(frameId, "PUT", "/light-changes", body);

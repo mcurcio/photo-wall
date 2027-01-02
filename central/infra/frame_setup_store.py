@@ -1,5 +1,5 @@
-"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migrations 144, 176): the one writer of
-`setup_matches`, `frame_setup_sittings`, `frame_holds`, `frame_setup_choices` and `lamp_dimming`.
+"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migrations 144, 176, 177): the one writer of
+`setup_matches`, `frame_setup_sittings`, `frame_holds`, `frame_setup_choices`, `frame_setup_said` and `lamp_dimming`.
 
 `central/frame_setup/` decides everything: this module reads the house as the flow sees it
 (`house_in`), runs the step, and applies what it says in one transaction:
@@ -9,7 +9,7 @@
    it changed: the Display's light and correction (`write_picture`, kept-set-up), the Frame's lights
    (`Registry.commit_setup_lights_in`, through the Frame-lighting check), the lamps' dimming. A lamp dims
    the same wherever it is seen, so when that changed every other Frame set up by eye is worked out again.
-3. **The sitting** is written with its drawing and lamp asks, or removed. The bound Node's document
+3. **The sitting** is written with its drawing and lamp asks, or ended: its row stays and says how. The bound Node's document
    source is woken for the drawing; the hub session for the lamps.
 
 Locks, in order: the runtime locks (a Position write's), the house's (exclusive: room lights and
@@ -23,7 +23,7 @@ import json
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, get_args
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -47,10 +47,20 @@ from central.frame_setup.flow import (
     opened,
     refreshed,
 )
-from central.frame_setup.model import House, HouseLight, Kind, LightChanges, Screen
+from central.frame_setup.model import (
+    House,
+    HouseLight,
+    Kind,
+    LightChanges,
+    LineSaid,
+    Screen,
+    SettingsSeen,
+)
 from central.frame_setup.setup_file import SetupFile
 from central.frame_setup.tools import Ask, ToolId
 from central.frame_setup.views import (
+    ClosedBy,
+    ClosedView,
     HoldChange,
     LightChangesChange,
     SetupAnswer,
@@ -76,6 +86,7 @@ from central.infra.display_store import (
 from central.infra.frame_lighting_store import PgHouseLock
 from central.infra.frame_setup_rows import (
     NEEDS_LAMPS,
+    SITTING_LIVE,
     MadeWith,
     append_matches_in,
     begun_frames_in,
@@ -120,6 +131,7 @@ from contracts.tuning import TestPattern
 from rules.house_time import house_date, moment
 
 LEASE_SECONDS: Final = float(TEST_PATTERN_SECONDS)
+CLOSED_SAID_SECONDS: Final = 86400.0        # how long the list says that a tool closed by itself
 RENEW_SECONDS: Final = 60.0             # the open page renews the lease this long after its last renewal
 ASK_AGAIN_SECONDS: Final = 240.0        # the Pi ends a test picture LEASE_SECONDS after its ask: asked again sooner
 LAMPS_LATE_SECONDS: Final = 30.0        # a lamp that is not as asked by now is named
@@ -131,8 +143,9 @@ _FRAME: Final = (
     f"SELECT f.id, f.name, f.device_id, f.output_id, f.calibration, f.lighting, f.turn, d.id AS d_id, "  # noqa: S608
     f"d.name AS display_name, {PICTURE_COLUMNS}, {SCREEN_COLUMNS}, d.id AS session_display_id, d.picture_session, "
     "seen.picture_report, fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until, "
-    "fc.light_changes FROM frames f "
-    f"{SCREEN_JOIN} LEFT JOIN frame_holds fh ON fh.frame_id=f.id LEFT JOIN frame_setup_choices fc ON fc.frame_id=f.id WHERE f.id=%s")
+    "fc.light_changes, fs.lines AS said FROM frames f "
+    f"{SCREEN_JOIN} LEFT JOIN frame_holds fh ON fh.frame_id=f.id LEFT JOIN frame_setup_choices fc ON fc.frame_id=f.id "
+    "LEFT JOIN frame_setup_said fs ON fs.frame_id=f.id AND fs.display_id=d.id WHERE f.id=%s")
 
 
 @dataclass(frozen=True)
@@ -178,7 +191,7 @@ class PgFrameSetup:
         now = _CLOCK.now_in(conn)
         if not _has_screen(frame):
             return no_display_view(frame["id"])
-        return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), "stopped" if stopped else None)
+        return self._view(conn, frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), "stopped" if stopped else None)
 
     def open(self, frame_id: str, request: SetupOpen, *, by: Actor) -> SetupView:
         """Open a tool, in place of the one under way at the Frame. DisplayRefused: unknown_frame 404;
@@ -212,6 +225,10 @@ class PgFrameSetup:
             if row.sequence != request.sequence:
                 raise DisplayRefused(SetupRefusal.STALE_SEQUENCE, 409)
             outcome = _step(lambda: answered(row.sitting, request.answer, house))
+            if any(isinstance(one, SettingsSeen) for one in outcome.keep):      # handed in: kept with the matches now
+                conn.execute("UPDATE frame_setup_said SET lines=lines - %s::text[], changed_at=%s, changed_by=%s "
+                             "WHERE frame_id=%s AND display_id=%s",
+                             (list(request.answer.lines), house.now, by, frame_id, frame["d_id"]))
             view = self._apply_in(conn, frame, house, row, outcome, by=by)
             by_day = any(one.kind == Kind.DAYLIGHT for one in outcome.keep)
         if by_day:
@@ -225,26 +242,26 @@ class PgFrameSetup:
         with self._db.transaction() as conn:
             _hold_sitting_in(conn, frame_id)
             frame = self._frame_in(conn, frame_id)
-            if conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s AND sitting_id=%s "
-                            "AND display_id IS DISTINCT FROM %s", (frame_id, sitting_id, frame["d_id"])).rowcount:
-                _wake_in(conn, frame["device_id"], lamps=True)
+            now = _CLOCK.now_in(conn)
+            if conn.execute("SELECT 1 FROM frame_setup_sittings WHERE frame_id=%s AND sitting_id=%s "
+                            "AND display_id IS DISTINCT FROM %s", (frame_id, sitting_id, frame["d_id"])).fetchone() is not None:
+                _end_in(conn, frame, "display-gone", sitting_id, now=now, by=by)
             if not _has_screen(frame):
                 return no_display_view(frame_id)
-            now = _CLOCK.now_in(conn)
             house = self._house_in(conn, frame, now)
             row = _sitting_in(conn, frame, now)
             if row is not None and row.sitting_id == sitting_id:
                 sitting = refreshed(row.sitting, now)
                 if sitting != row.sitting or row.lease_until - now <= LEASE_SECONDS - RENEW_SECONDS:
                     row = self._put_in(conn, frame, house, row, sitting, sequence=row.sequence, by=by)
-            return self._view(frame, house, row, None)
+            return self._view(conn, frame, house, row, None)
 
-    def stop(self, frame_id: str, sitting_id: UUID, *, by: Actor) -> SetupView:
-        """The tool ends where it is: what was matched is kept."""
+    def stop(self, frame_id: str, sitting_id: UUID, *, left: bool = False, by: Actor) -> SetupView:
+        """The tool ends where it is: what was matched is kept. `left`: its page was left, nobody pressed Stop."""
         with self._db.transaction() as conn:
             frame = self._frame_in(conn, frame_id)
-            conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s AND sitting_id=%s", (frame_id, sitting_id))
-            _wake_in(conn, frame["device_id"], lamps=True)
+            _hold_sitting_in(conn, frame_id)
+            _end_in(conn, frame, "left" if left else "stopped", sitting_id, now=_CLOCK.now_in(conn), by=by)
         with self._db.read_snapshot() as conn:              # apart: nothing the view meets brings the sitting back
             return self._read_in(conn, self._frame_in(conn, frame_id), stopped=True)
 
@@ -269,7 +286,7 @@ class PgFrameSetup:
                     (frame_id, change.brighter, change.warmer, hold_end(house_time_in(conn), now), now, by, now, by))
             _wake_in(conn, frame["device_id"], lamps=False)
             frame = self._frame_in(conn, frame_id)
-            return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), None)
+            return self._view(conn, frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), None)
 
     def choose_light_changes(self, frame_id: str, change: LightChangesChange, *, by: Actor) -> SetupView:
         """What a lamp that changes does to a card match at this Frame, the one under way from its next answer.
@@ -277,6 +294,23 @@ class PgFrameSetup:
         with self._db.transaction() as conn:
             self._frame_in(conn, frame_id, lock=True)
             _choose_light_changes_in(conn, frame_id, change.light_changes, now=_CLOCK.now_in(conn), by=by)
+            return self._read_in(conn, self._frame_in(conn, frame_id))
+
+    def say(self, frame_id: str, control: str, said: LineSaid, *, by: Actor) -> SetupView:
+        """What is said of one line of the TV's checklist, kept until the list is handed in. DisplayRefused:
+        unknown_frame 404; no_display, not_an_answer (no such line) 409."""
+        with self._db.transaction() as conn:
+            frame = self._frame_in(conn, frame_id, lock=True)
+            if frame["d_id"] is None:
+                raise DisplayRefused(SetupRefusal.NO_DISPLAY, 409)
+            if all(line.control != control for line in self._file.checklist):
+                raise DisplayRefused(SetupRefusal.NOT_AN_ANSWER, 409)
+            now = _CLOCK.now_in(conn)
+            conn.execute(
+                "INSERT INTO frame_setup_said (frame_id, display_id, lines, created_at, created_by, changed_at, changed_by) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (frame_id, display_id) DO UPDATE SET "
+                "lines=frame_setup_said.lines || EXCLUDED.lines, changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
+                (frame_id, frame["d_id"], Jsonb({control: said}), now, by, now, by))
             return self._read_in(conn, self._frame_in(conn, frame_id))
 
     def worked_in(self, conn: Any, frame_id: str) -> Worked | None:
@@ -314,10 +348,9 @@ class PgFrameSetup:
         frame = self._frame_in(conn, frame_id)
         house = self._house_in(conn, frame, house.now)
         if outcome.sitting is None:
-            conn.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s", (frame_id,))
-            _wake_in(conn, frame["device_id"], lamps=True)
-            return self._view(frame, house, None, outcome.ended, tool=row.sitting.tool)
-        return self._view(frame, house, self._put_in(
+            _end_in(conn, frame, outcome.ended or "done", row.sitting_id, now=house.now, by=by)
+            return self._view(conn, frame, house, None, outcome.ended, tool=row.sitting.tool)
+        return self._view(conn, frame, house, self._put_in(
             conn, frame, house, row, outcome.sitting, sequence=row.sequence + 1, by=by), None)
 
     def _write_values_in(self, conn: Any, frame: Mapping[str, Any], house: House, outcome: Outcome, *, by: Actor) -> None:
@@ -402,7 +435,7 @@ class PgFrameSetup:
             "sitting_id=EXCLUDED.sitting_id, display_id=EXCLUDED.display_id, sitting=EXCLUDED.sitting, "
             "sequence=EXCLUDED.sequence, lease_until=EXCLUDED.lease_until, drawing=EXCLUDED.drawing, ask=EXCLUDED.ask, "
             "asked_at=EXCLUDED.asked_at, lamp_asks=EXCLUDED.lamp_asks, lamps_at=EXCLUDED.lamps_at, "
-            "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
+            "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by, ended=NULL",
             {"frame": frame["id"], "id": put.sitting_id, "display": frame["d_id"],
              "sitting": Jsonb(sitting.model_dump(mode="json")), "sequence": put.sequence, "lease": put.lease_until,
              "drawing": None if drawing is None else Jsonb([list(box) for box in drawing]), "ask": put.ask,
@@ -428,7 +461,7 @@ class PgFrameSetup:
         matches a card by them as they are."""
         now = _CLOCK.now_in(conn)
         if conn.execute(
-                f"SELECT 1 FROM frame_setup_sittings WHERE frame_id<>%s AND {NEEDS_LAMPS} AND lease_until > %s "  # noqa: S608
+                f"SELECT 1 FROM frame_setup_sittings WHERE frame_id<>%s AND {NEEDS_LAMPS} AND {SITTING_LIVE} "  # noqa: S608
                 "UNION ALL SELECT 1 FROM display_setup_runs WHERE state='running'", (frame_id, now)).fetchone() is not None:
             raise DisplayRefused(SetupRefusal.LAMPS_BUSY, 409)
 
@@ -458,7 +491,7 @@ class PgFrameSetup:
             correction=None if plain else (picture.correction.tone, picture.correction.matrix), lighting=lighting,
             lights=self._lights_in(conn, frame["id"], lighting), matches=matches_in(conn, frame["id"], frame["d_id"]),
             responses=responses, dimming=dimming_elsewhere_in(conn, responses, but=frame["id"]),
-            light_changes=frame["light_changes"] or "start-again")
+            light_changes=frame["light_changes"] or "start-again", said=frame["said"] or {})
 
     def _lights_in(self, conn: Any, frame_id: str, lighting: FrameLighting) -> dict[RoomLightId, HouseLight]:
         setup, kept, clock = setup_in(conn), facts_in(conn), clock_in(conn)
@@ -488,7 +521,7 @@ class PgFrameSetup:
                 colour=colour_light(entry.colour), bulb=bulb)
         return out
 
-    def _view(self, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None,
+    def _view(self, conn: Any, frame: Mapping[str, Any], house: House, row: _Row | None, ended: str | None,
               *, tool: ToolId | None = None) -> SetupView:
         sitting = None
         if row is not None:
@@ -498,7 +531,8 @@ class PgFrameSetup:
                 row.sitting_id, row.sequence, row.sitting, house, self._file, frame["display_name"], shown=shown and settled,
                 late=waited >= LAMPS_LATE_SECONDS, unseen=not shown and house.now - row.asked_at >= PICTURE_LATE_SECONDS)
         return setup_view(frame["id"], frame["display_name"] or "This display", house, self._file, sitting=sitting, hold=setup_hold(frame),
-                          ended=None if ended is None else ended_view(tool, ended, house, self._file))
+                          ended=None if ended is None else ended_view(tool, ended, house, self._file),
+                          closed=None if row is not None else _closed_in(conn, frame, house.now))
 
 
 def hold_end(house: HouseTime, now: float) -> float:
@@ -560,13 +594,31 @@ def _hold_sitting_in(conn: Any, frame_id: str) -> None:
 
 def _sitting_in(conn: Any, frame: Mapping[str, Any], now: float) -> _Row | None:
     """The live sitting at the Frame on its Display."""
-    row = conn.execute("SELECT * FROM frame_setup_sittings WHERE frame_id=%s AND display_id=%s AND lease_until > %s",
+    row = conn.execute(f"SELECT * FROM frame_setup_sittings WHERE frame_id=%s AND display_id=%s AND {SITTING_LIVE}",  # noqa: S608
                        (frame["id"], frame["d_id"], now)).fetchone()
     if row is None:
         return None
     return _Row(row["sitting_id"], Sitting.model_validate_json(json.dumps(row["sitting"])), row["sequence"], row["lease_until"],
                 None if row["drawing"] is None else tuple(tuple(box) for box in row["drawing"]), row["ask"],
                 row["asked_at"], row["lamp_asks"], row["lamps_at"])
+
+
+def _end_in(conn: Any, frame: Mapping[str, Any], how: str, sitting_id: UUID, *, now: float, by: Actor) -> None:
+    """The sitting ends now, if it has not: its lease does, so nobody reads it as under way, and its row says how."""
+    if conn.execute("UPDATE frame_setup_sittings SET ended=%s, lease_until=%s, changed_at=%s, changed_by=%s WHERE frame_id=%s "
+                    f"AND sitting_id=%s AND {SITTING_LIVE}",
+                    (how, now, now, by, frame["id"], sitting_id, now)).rowcount:
+        _wake_in(conn, frame["device_id"], lamps=True)
+
+
+def _closed_in(conn: Any, frame: Mapping[str, Any], now: float) -> ClosedView | None:
+    """The tool used last at the Frame, if it closed by itself in the last CLOSED_SAID_SECONDS."""
+    row = conn.execute("SELECT sitting->>'tool' AS tool, COALESCE(ended, 'silent') AS why, lease_until, display_id "
+                       f"FROM frame_setup_sittings WHERE frame_id=%s AND NOT {SITTING_LIVE} AND lease_until > %s",  # noqa: S608
+                       (frame["id"], now, now - CLOSED_SAID_SECONDS)).fetchone()
+    if row is None or row["why"] not in get_args(ClosedBy):
+        return None
+    return ClosedView(tool=ToolId(row["tool"]), why=row["why"], at=row["lease_until"], same_display=row["display_id"] == frame["d_id"])
 
 
 def _picture_shown(frame: Mapping[str, Any], row: _Row) -> bool:

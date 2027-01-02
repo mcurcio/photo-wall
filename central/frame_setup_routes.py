@@ -8,7 +8,8 @@ asks twice:
 | POST | /v1/operator/frames/{frame_id}/setup/open | SetupOpen | 409 frame_unbound, no_display, no_screen, session_open, trial_open, lamps_busy, too_light, no_sun, no_daylight |
 | POST | /v1/operator/frames/{frame_id}/setup/answer | SetupAnswer | 410 setup_ended, 409 stale_sequence, lamps_busy, not_an_answer |
 | POST | /v1/operator/frames/{frame_id}/setup/here | SetupHere | |
-| POST | /v1/operator/frames/{frame_id}/setup/stop | SetupHere | |
+| POST | /v1/operator/frames/{frame_id}/setup/stop | SetupStop | |
+| PUT | /v1/operator/frames/{frame_id}/setup/said | SettingSaid | 409 no_display, not_an_answer |
 | PUT | /v1/operator/frames/{frame_id}/setup/hold | HoldChange | 409 no_display, no_screen, setup_open |
 | PUT | /v1/operator/frames/{frame_id}/setup/light-changes | LightChangesChange | |
 
@@ -24,9 +25,11 @@ from central.actor import Actor
 from central.frame_setup.views import (
     HoldChange,
     LightChangesChange,
+    SettingSaid,
     SetupAnswer,
     SetupHere,
     SetupOpen,
+    SetupStop,
     SetupView,
 )
 from central.infra.frame_setup_store import PgFrameSetup
@@ -54,8 +57,12 @@ def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup) -
         return store.here(frame_id, request.sitting_id, by=by)
 
     @app.post(SETUP + "/stop", dependencies=[Depends(admin)], response_model=SetupView)
-    def stop(frame_id: Identifier, request: SetupHere, by: Actor = Depends(admin)) -> SetupView:
-        return store.stop(frame_id, request.sitting_id, by=by)
+    def stop(frame_id: Identifier, request: SetupStop, by: Actor = Depends(admin)) -> SetupView:
+        return store.stop(frame_id, request.sitting_id, left=request.left, by=by)
+
+    @app.put(SETUP + "/said", dependencies=[Depends(admin)], response_model=SetupView)
+    def said(frame_id: Identifier, request: SettingSaid, by: Actor = Depends(admin)) -> SetupView:
+        return store.say(frame_id, request.control, request.said, by=by)
 
     @app.put(SETUP + "/hold", dependencies=[Depends(admin)], response_model=SetupView)
     def hold(frame_id: Identifier, request: HoldChange, by: Actor = Depends(admin)) -> SetupView:

@@ -284,6 +284,7 @@ class House:
     software: SoftwarePicture = NEUTRAL_SOFTWARE            # Hearth's own settings, a trim's steps in them
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
     light_changes: LightChanges = "start-again"             # as chosen for this Frame
+    said: Mapping[str, LineSaid] = field(default_factory=dict)      # of the TV's checklist, not handed in yet
 
 
 __all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "LOOKS_DUE", "SEEN", "TRIM_MAX", "BlackSeen", "CardDrive", "CardSeen", "ChangedSeen", "Dimming", "Direction", "GreysSeen",

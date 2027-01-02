@@ -21,7 +21,7 @@ from central.displays.views import CopyOutcome, PictureCopyRequest
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.frame_setup.flow import Answer, Sitting, paper_light
 from central.frame_setup.setup_file import built_in
-from central.frame_setup.tools import Ask, StepId, ToolId
+from central.frame_setup.tools import ENDINGS, Ask, StepId, ToolId
 from central.frame_setup.views import HoldChange, LightChangesChange, SetupAnswer, SetupOpen
 from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.display_setup_store import PgDisplaySetup
@@ -245,6 +245,61 @@ def test_the_open_page_keeps_it_open_and_a_closed_one_lets_go(registry):
     assert _refused(lambda: home.press(view, Answer(choice="even"))) == ("setup_ended", 410)
 
 
+def test_a_tool_that_closed_with_nobodys_stop_says_why_until_the_next_one_opens(registry):
+    home = Evening(registry)
+    assert home.store.view(FRAME).closed is None
+
+    def opened(tool=ToolId.ROOM):
+        view = home.store.open(FRAME, SetupOpen(tool=tool), by="console")
+        assert view.closed is None and home.store.view(FRAME).closed is None, "one is open"
+        return view.sitting.sitting_id
+    sitting = opened()
+    left = home.store.stop(FRAME, sitting, left=True, by="phone").closed
+    assert (left.tool, left.why, left.same_display) == (ToolId.ROOM, "left", True) and abs(left.at - time.time()) < 60
+    assert home.row()["changed_by"] == "phone"
+    assert home.store.stop(FRAME, sitting, by="console").closed == left, "the first ending stands"
+    assert home.store.here(FRAME, sitting, by="console").closed == left, "a page that still follows it is told too"
+    assert home.store.hold(FRAME, HoldChange(brighter=1, warmer=0), by="console").closed == left
+    opened()
+    home.store.stop(FRAME, uuid4(), by="console")
+    assert home.store.view(FRAME).sitting is not None, "another page's tool is not this one's to stop"
+    home.store.stop(FRAME, home.row()["sitting_id"], by="console")
+    assert home.row()["ended"] == "stopped" and home.store.view(FRAME).closed is None, "somebody pressed Stop"
+    opened()
+    _sql(registry, "UPDATE frame_setup_sittings SET lease_until=lease_until-700")
+    assert home.store.view(FRAME).closed.why == "silent"
+    _sql(registry, "UPDATE frame_setup_sittings SET lease_until=lease_until-86400")
+    assert home.store.view(FRAME).closed is None, "old news"
+    home.run(ToolId.GREY_BAND)
+    assert home.row()["ended"] in ENDINGS and home.store.view(FRAME).closed is None
+
+
+def test_what_is_said_of_the_tvs_settings_is_kept_until_the_list_is_handed_in(registry):
+    home = Evening(registry)
+
+    def lines(view):
+        return {line.control: line.said for line in view.sitting.step.checklist if line.said is not None}
+
+    def opened():
+        return home.run(ToolId.TV_SETTINGS, until=lambda view: view.sitting.step.step is StepId.TV_SETTINGS)
+    view = opened()
+    first, second, *_ = [line.control for line in view.sitting.step.checklist]
+    assert lines(view) == {}
+    home.store.say(FRAME, first, "done", by="console")
+    home.store.say(FRAME, second, "done", by="console")
+    said = home.store.say(FRAME, second, "not-on-tv", by="phone")
+    assert lines(said) == {first: "done", second: "not-on-tv"}
+    home.store.stop(FRAME, view.sitting.sitting_id, left=True, by="console")
+    view = opened()
+    assert lines(view) == {first: "done", second: "not-on-tv"}, "a page that closed lost none of it"
+    home.press(view, Answer(choice="next", lines={first: "done", second: "greyed-out"}))
+    [kept] = _sql(registry, "SELECT * FROM frame_setup_said")
+    assert kept["lines"] == {} and (kept["created_by"], kept["changed_by"]) == ("console", "console")
+    assert lines(opened()) == {first: "done", second: "greyed-out"}, "as handed in"
+    assert _refused(lambda: home.store.say(FRAME, "nothing", "done", by="console")) == ("not_an_answer", 409)
+    assert _refused(lambda: home.store.say("nobody", first, "done", by="console"))[1] == 404
+
+
 def test_undo_withdraws_the_light_and_its_value(registry):
     home = Evening(registry)
     home.run(ToolId.ROOM)
@@ -285,7 +340,12 @@ def test_the_routes_answer_the_whole_setup(registry):
         opened = client.post(path + "/open", headers=AUTH, json={"tool": "tv-settings"}).json()
         body = {"sitting_id": opened["sitting"]["sitting_id"]}
         assert client.post(path + "/here", headers=AUTH, json=body).json()["sitting"]["step"]["step"] == "tv-settings"
-        assert client.post(path + "/stop", headers=AUTH, json=body).json()["ended"]["how"] == "stopped"
+        control = opened["sitting"]["step"]["checklist"][0]["control"]
+        said = client.put(path + "/said", headers=AUTH, json={"control": control, "said": "done"})
+        assert said.json()["sitting"]["step"]["checklist"][0]["said"] == "done"
+        assert client.put(path + "/said", headers=AUTH, json={"control": control, "said": "maybe"}).status_code == 422
+        stopped = client.post(path + "/stop", headers=AUTH, json={**body, "left": True}).json()
+        assert stopped["closed"]["why"] == "left"
         assert client.put(path + "/hold", headers=AUTH, json={"brighter": 3, "warmer": 0}).status_code == 422
         gone = client.post(path + "/answer", headers=AUTH, json={
             "sitting_id": str(uuid4()), "sequence": 1, "answer": {"choice": "next"}})
@@ -338,12 +398,14 @@ def test_a_stop_is_not_undone_by_an_answer_on_its_way(registry):
     view = home.store.open(FRAME, SetupOpen(tool=ToolId.GREY_BAND), by="console")
     said: list[tuple[str, int]] = []
     with registry.db.transaction() as stopping:
-        stopping.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s", (FRAME,))
+        stopping.execute("UPDATE frame_setup_sittings SET ended='stopped', lease_until=extract(epoch FROM clock_timestamp()) "
+                         "WHERE frame_id=%s", (FRAME,))
         answering = threading.Thread(target=lambda: said.append(_refused(lambda: home.press(view, Answer(choice="even")))))
         answering.start()
         time.sleep(.3)
     answering.join(10)
-    assert said == [("setup_ended", 410)] and _sql(registry, "SELECT 1 FROM frame_setup_sittings") == []
+    assert said == [("setup_ended", 410)] and home.row()["ended"] == "stopped"
+    assert home.store.view(FRAME).sitting is None
 
 
 def test_a_part_opened_over_the_lamps_steps_keeps_how_they_were_and_lets_them_go(registry):
@@ -390,7 +452,11 @@ def test_the_open_page_never_makes_an_answer_late_and_a_display_that_left_ends_t
     assert home.store.stop(FRAME, uuid4(), by="console").display_name is None
     _sql(registry, "UPDATE outputs SET display_id=NULL")
     assert home.store.here(FRAME, view.sitting.sitting_id, by="console").sitting is None
-    assert _sql(registry, "SELECT 1 FROM frame_setup_sittings") == []
+    assert home.row()["ended"] == "display-gone"
+    _see_display(registry)
+    _sql(registry, "UPDATE outputs SET display_report='{\"current_mode\": [3840, 2160, 60000]}'")
+    closed = home.store.view(FRAME).closed
+    assert (closed.why, closed.same_display) == ("display-gone", False), "another TV: nothing said of this one is promised"
 
 
 def test_what_would_change_the_picture_under_a_part_waits(registry):

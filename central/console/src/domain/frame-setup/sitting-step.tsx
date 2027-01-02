@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Answer, ButtonView, ChecklistLineView, SetupLightView, SittingView } from "../../generated/contract";
+import type { Answer, ButtonView, ChecklistLineView, SettingSaid, SetupLightView, SittingView } from "../../generated/contract";
 import { FactGroup, FactRow, Note } from "../../patterns/fact-row";
 import { MatchPad } from "../../patterns/match-pad";
 import { PlacePicker } from "../../patterns/place-picker";
@@ -21,6 +21,8 @@ export interface SittingStepProps {
   busy: boolean;
   problem: string | null;
   onAnswer: (answer: Answer) => void;
+  /** One of the TV's settings, kept as it is said: whether Central has it. */
+  onSay: (said: SettingSaid) => Promise<boolean>;
   onStop: () => void;
 }
 
@@ -56,11 +58,21 @@ function LightTicks({ lights, disabled, button, onAnswer }: {
 }
 
 /** The TV's settings, one under another, each with what it should be and what the person found. */
-function SettingsList({ lines, disabled, button, onAnswer }: {
+function SettingsList({ lines, disabled, button, onAnswer, onSay }: {
   lines: readonly ChecklistLineView[]; disabled: boolean; button: ButtonView; onAnswer: (answer: Answer) => void;
+  onSay: SittingStepProps["onSay"];
 }) {
-  const [said, setSaid] = useState<Readonly<Record<string, Said>>>(
-    () => Object.fromEntries(lines.flatMap((line) => line.said === null ? [] : [[line.control, line.said]])));
+  // Central keeps what is said, from any phone; here stand only the presses it has not answered yet.
+  const [pressed, setPressed] = useState<Readonly<Record<string, Said>>>({});
+  const said: Readonly<Record<string, Said>> = {
+    ...Object.fromEntries(lines.flatMap((line) => line.said === null ? [] : [[line.control, line.said]])), ...pressed,
+  };
+  const say = async (control: string, value: Said) => {
+    setPressed((before) => ({ ...before, [control]: value }));
+    if (await onSay({ control, said: value })) {
+      setPressed((before) => before[control] === value ? Object.fromEntries(Object.entries(before).filter(([key]) => key !== control)) : before);
+    }
+  };
   return (
     <Stack>
       {lines.map((line) => (
@@ -69,7 +81,7 @@ function SettingsList({ lines, disabled, button, onAnswer }: {
             <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
             {line.no_picture !== null && <Note>{`No picture can show this. ${line.no_picture}`}</Note>}
             <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
-              disabled={disabled} onChange={(value) => { if (value !== "") setSaid((before) => ({ ...before, [line.control]: value })); }} />
+              disabled={disabled} onChange={(value) => { if (value !== "") void say(line.control, value); }} />
           </Stack>
         </FactGroup>
       ))}
@@ -85,7 +97,7 @@ function SettingsList({ lines, disabled, button, onAnswer }: {
  * one control that answers it. Every button waits until the Frame shows the step (and the lamps are as asked),
  * and a tone says when, so the eyes stay on the wall. The step, its words and its pictures are Central's.
  */
-export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }: SittingStepProps) {
+export function SittingStep({ sitting, lights, busy, problem, onAnswer, onSay, onStop }: SittingStepProps) {
   const waiting = waitingWords(sitting);
   const disabled = busy || !sitting.shown;
   const heading = useId();
@@ -147,7 +159,7 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
         {buttons}
       </>
     ),
-    checklist: () => <SettingsList key={key} lines={step.checklist} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
+    checklist: () => <SettingsList key={key} lines={step.checklist} disabled={disabled} button={step.buttons[0]} onAnswer={answer} onSay={onSay} />,
   }[step.control]();
   const ready = sitting.unseen ? UNSEEN : sitting.waiting.length > 0 ? LAMPS : !shown ? WAITING : step.right === null ? null : READY;
   return (

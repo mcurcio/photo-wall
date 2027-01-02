@@ -1,4 +1,4 @@
-import type { SetupRefusal, SetupToolView, SetupView, SittingView, ToolId } from "../../generated/contract";
+import type { ClosedView, SetupRefusal, SetupToolView, SetupView, SittingView, ToolId } from "../../generated/contract";
 import type { Severity } from "../../design/tokens";
 import { minuteTime, sinceTime } from "../../timeWords.js";
 
@@ -96,8 +96,20 @@ export function nextWords(view: SetupView): { tool: ToolId; label: string; waits
     waits: lacks === null ? null : `Next on the first evening: ${name}, ${lacks === "dark" ? "after dark" : "by day"}.` };
 }
 
-/** A tool that closed by itself: nobody was here to answer it. */
-export const CLOSED = "Stopped. What you matched is kept.";
+/** The tool this page followed is over by another page's doing. */
+export const ELSEWHERE = "Closed on another page. What you matched is kept.";
+
+const BY_ITSELF: Record<ClosedView["why"], string> = {
+  left: "when its page was left", silent: "because its page was closed or asleep for too long",
+  "display-gone": "because the TV it was for went away",
+};
+/** The tool used last, if it closed with nobody's Stop: which, when and why. */
+export function closedWords(view: SetupView, now: number | null): string | null {
+  const { closed } = view;
+  if (closed == null) return null;
+  const kept = !closed.same_display ? "" : closed.tool === "tv-settings" ? " What you said of each setting is kept." : " What you finished is kept.";
+  return `${toolName(view, closed.tool)} closed ${sinceTime(closed.at, now ?? undefined)}, ${BY_ITSELF[closed.why]}.${kept}`;
+}
 
 /** "First evening · 3 of 7". */
 export const placeWords = (sitting: SittingView): string | null =>

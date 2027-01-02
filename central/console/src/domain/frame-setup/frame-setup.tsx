@@ -13,7 +13,7 @@ import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
-  GROUPS, holdWords, isNew, LIGHT_CHANGES, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
+  closedWords, GROUPS, holdWords, isNew, LIGHT_CHANGES, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
   toolLacks, toolName, toolWords, UNPROVED,
 } from "./words";
 
@@ -128,6 +128,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
   const after = ended?.next ?? undefined;
   const first = isNew(view);
   const { hold } = view;
+  const closed = ended === null && view.sitting === null ? closedWords(view, now) : null;
   return (
     <Section title={title}>
       <Stack>
@@ -136,6 +137,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
             action={{ label: "Back to as set up", busy, onAction: () => onHold({ brighter: 0, warmer: 0 }) }} />
         )}
         {ended !== null && <Note live>{ended.words}</Note>}
+        {closed !== null && <Note live>{closed}</Note>}
         {first && ended === null && (
           <Note>
             By eye, with the TV&apos;s remote and a sheet of plain white paper. The first evening goes through the TV, then the

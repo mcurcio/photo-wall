@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { Answer, HoldChange, SetupView, ToolId } from "../../generated/contract";
-import { answerSetup, chooseLightChanges, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
+import type { Answer, HoldChange, SettingSaid, SetupView, ToolId } from "../../generated/contract";
+import { answerSetup, chooseLightChanges, holdPicture, openSetup, readSetup, saySetting, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
 import { usePolledRead } from "../../polledRead.js";
-import { CLOSED } from "./words";
+import { ELSEWHERE } from "./words";
 
 const IDLE_MS = 10000;
 const OPEN_MS = 1000;
@@ -24,6 +24,8 @@ export interface FrameSetupState {
   /** Follow a tool opened somewhere else, or before this page was loaded. */
   carryOn: () => void;
   answer: (answer: Answer) => void;
+  /** One of the TV's settings, kept as it is said: whether Central has it. */
+  say: (said: SettingSaid) => Promise<boolean>;
   stop: () => void;
   hold: (change: HoldChange) => void;
   onLightChange: (choice: SetupView["light_changes"]) => void;
@@ -50,7 +52,8 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   const take = useCallback((next: SetupView) => {
     const held = newest.current;
     if (held.followed !== null && next.sitting?.sitting_id !== held.followed) {
-      setEnded(next.ended ?? { words: CLOSED, next: null });
+      // Central says how: in `ended`, or in `closed`. Neither, with a display there: another page ended it.
+      setEnded(next.ended ?? (next.closed != null || next.display_name === null ? null : { words: ELSEWHERE, next: null }));
       setFollowed(null);
       held.followed = null;
     }
@@ -82,11 +85,11 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     const opened = follow && answer.ok ? answer.view.sitting : null;
     if (left.current && opened !== null) {          // the page was left meanwhile: nobody follows this tool
       pressing.current = false;
-      void stopSetup(frameId, { sitting_id: opened.sitting_id });
+      void stopSetup(frameId, { sitting_id: opened.sitting_id, left: !stopping.current });
       return;
     }
     const under = opened?.sitting_id ?? newest.current.followed;
-    if (stopping.current && under !== null) answer = await stopSetup(frameId, { sitting_id: under });
+    if (stopping.current && under !== null) answer = await stopSetup(frameId, { sitting_id: under, left: false });
     stopping.current = false;
     pressing.current = false;
     setBusy(false);
@@ -113,13 +116,27 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     if (at == null) return;
     void press(() => answerSetup(frameId, { sitting_id: at.sitting_id, sequence: at.sequence, answer: given }), false);
   }, [frameId, press]);
+  // Beside the presses, so the next line can be said at once; one after another, so the last one said stands.
+  const saying = useRef<Promise<unknown>>(Promise.resolve());
+  const say = useCallback((said: SettingSaid): Promise<boolean> => {
+    const sent = saying.current.then(async () => {
+      presses.current += 1;
+      const before = presses.current;
+      const kept = await saySetting(frameId, said);
+      if (!kept.ok) setProblem(kept.error);
+      else if (!pressing.current && before === presses.current) take(kept.view);
+      return kept.ok;
+    });
+    saying.current = sent;
+    return sent;
+  }, [frameId, take]);
   const stop = useCallback(() => {
     if (pressing.current) {
       stopping.current = true;
       return;
     }
     const id = newest.current.followed;
-    if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id }), false);
+    if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id, left: false }), false);
   }, [frameId, press]);
   const hold = useCallback((change: HoldChange) => { void press(() => holdPicture(frameId, change), false); }, [frameId, press]);
   const onLightChange = useCallback((choice: SetupView["light_changes"]) => {
@@ -140,10 +157,10 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
         if (id === null) return;
         held.followed = null;
         setFollowed(null);
-        void stopSetup(frameId, { sitting_id: id });
+        void stopSetup(frameId, { sitting_id: id, left: true });
       }, LEFT_MS);
     };
   }, [frameId, shown]);
 
-  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold, onLightChange };
+  return { view, following, busy, problem, ended, open, carryOn, answer, say, stop, hold, onLightChange };
 }
