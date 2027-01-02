@@ -16,7 +16,7 @@ So a Node has one way to play: **its own queue for each Frame**. The Node fills 
 
 | Word | Meaning |
 |---|---|
-| **Item** | One photo in one queue, with an id for life. The same photo queued twice is two items |
+| **Item** | One photo, or video ([0070](0070-videos-in-the-queue.md)), in one queue, with an id for life. The same photo queued twice is two items |
 | **Queue** | What waits for a Frame, in order; what is **up**; and the last few **shown** |
 | **Pick** | An item the Node added by itself, from its Scene. The Node adds picks at the end while fewer than 8 items wait, and picks none of the last 48 shown; a smaller source comes round again, the longest shown first |
 | **Everyday queue** | The queue a Frame shows when nobody asked for anything else |
@@ -113,5 +113,6 @@ The Node shows what it holds and then goes round its last picks, about eight pho
 - **Who may ask:** programs on the Pi, and Central. The home network's read-only door can neither ask nor read an Immich id: those cross in method calls alone, and no stream keeps them.
 - **Everything asked is in memory,** kept across a restart of Content, and gone when the Pi is off. A Pi that starts again has its Scene, not its edits.
 - A Show now uses the library and the fit rule of the setup Central sent, so a Node that was never given a Photo source cannot have one.
-- **Not built yet, in this order:** videos in a queue, converted as [0069](0069-media-work-anywhere.md) makes pictures; what stands out and faces found on the Pi; then Central's plan is taken out.
+- **Videos:** [0070](0070-videos-in-the-queue.md).
+- **Not built yet, in this order:** videos a Pi plays as recorded, with no service; what stands out and faces found on the Pi; then Central's plan is taken out.
 - **Left for later:** going back to the picture before, pausing, an item at a given time, one queue across several Pis.

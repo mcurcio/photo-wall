@@ -702,20 +702,22 @@ Its program is `photo-wall-content.service`; its log says what it fetched, never
 
 ### A media service
 
-Optional ([0069](decisions/0069-media-work-anywhere.md)). Each Node makes its own pictures; a media service makes them for it, on any machine that reaches Immich and that the Nodes reach. It is the media worker's image with another command, `python -m media.work.service`, on port 8095; it keeps nothing, and several may stand behind one address.
+Optional ([0069](decisions/0069-media-work-anywhere.md)). Each Node makes its own pictures; a media service makes them for it, and is what gives its queue videos ([0070](decisions/0070-videos-in-the-queue.md)), on any machine that reaches Immich and that the Nodes reach. It is the media worker's image with another command, `python -m media.work.service`, on port 8095. Run one behind an address, not several: each keeps its own clips. It keeps those it made of videos, which it can make again; allow it 2 GB of memory.
 
 | Variable of the service | Holds |
 |---|---|
 | `PHOTO_WALL_IMMICH_URL`, `PHOTO_WALL_IMMICH_API_KEY` or `PHOTO_WALL_IMMICH_API_KEY_FILE` | The library Central uses, as [Central takes them](#the-deployments-immich) |
 | `PHOTO_WALL_MEDIA_SERVICE_KEY` or `PHOTO_WALL_MEDIA_SERVICE_KEY_FILE` | A key of your own making, 16 characters or more: what a Node must send |
 | `PHOTO_WALL_MEDIA_SERVICE_AT_ONCE` | How many pictures it makes together (2; about 300 MB of memory each) |
+| `PHOTO_WALL_MEDIA_SERVICE_CLIPS` | The folder of its clips. On a disk that lasts, a restart makes none of them again. Left out: a temporary folder |
+| `PHOTO_WALL_MEDIA_SERVICE_CLIPS_MB` | The most they take there (1024); beside them, allow 300 MB for the video it works on |
 
 **To turn it on:**
 
 1. Start the service (`docker compose --profile media up -d media` with the repository's Compose file), and open `http://<its address>:8095/healthz` from the home network.
 2. Give Central's **media worker** `PHOTO_WALL_MEDIA_SERVICE_URL` (the address the Nodes use) and the same `PHOTO_WALL_MEDIA_SERVICE_KEY` (or `_FILE`), and restart it. It sends each Node its setup again. A Node of an older release gets one without the service, until it is updated.
 
-To turn it off, take the address away from the media worker and restart it. With the service down the Nodes go on by themselves. A setting that is wrong offers nothing and is named in the worker's log ("media service not offered to the Nodes").
+To turn it off, take the address away from the media worker and restart it. With the service down the Nodes go on with their photos and the videos they hold. A setting that is wrong offers nothing and is named in the worker's log ("media service not offered to the Nodes").
 
 ### The page a Node serves itself
 

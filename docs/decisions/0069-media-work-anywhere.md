@@ -15,7 +15,7 @@ Until now a Node showed Immich's preview of each photo, 1,440 pixels on its shor
 
 | Word | Meaning |
 |---|---|
-| **Media work** | One thing made from the library's photo or video: today a picture. It is asked for and answered; nothing is kept of it |
+| **Media work** | One thing made from the library's photo or video: today a picture. It is asked for and answered; nothing is kept of a picture; a service keeps the clips it makes of videos ([0070](0070-videos-in-the-queue.md)) |
 | **Picture** | The whole photo as an upright sRGB JPEG, large enough that the Frame's shape cut from it holds the Frame's pixels, and no larger than the photo was |
 | **This Pi's media work** | The program each Pi has for it |
 | **Media service** | The same program somewhere else, for any number of Nodes |
@@ -47,7 +47,7 @@ flowchart LR
 ## The rules
 
 1. **The service first, then this Pi, then the preview.** Whatever the reason a picture was not made, the next one is asked. The service has 20 seconds for a photo. One that does not answer is then left alone for a minute, so it holds up one photo a minute, eight ahead of their turn. When something else is wished for, such as a Show now, the photo in the making is given up.
-2. **The connection is the work.** One question, one answer on one connection. Whoever hangs up stops the work, and whoever was cut off asks again: the same question has the same answer. So there are no job numbers and nothing to clean up. Work that takes minutes will also say how far it is, on the same connection.
+2. **The connection is the work.** One question, one answer on one connection. Whoever hangs up stops the work, and whoever was cut off asks again: the same question has the same answer. So there are no job numbers and nothing to clean up. Work that takes minutes also says, on the same connection, that it goes on ([0070](0070-videos-in-the-queue.md)).
 3. **Each piece in a program of its own.** Its memory goes back whole, and a file that crashes a decoder takes nothing else along. A picture may take two minutes. Opening a photo's header, to know its size, is done in the program that answers; a crash there loses that one answer, and systemd starts it again.
 4. **The Pi's own program runs only when asked.** systemd starts it at the first question and it ends a minute after the last. It does one piece at a time, at the lowest share of the processor and the disk, and is the first to go if memory runs out.
 5. **Where the picture is cropped is not its business.** It gives the whole photo; the Player crops, so moving a crop makes no new file.
@@ -81,4 +81,5 @@ The setup Central sends a Node names it (`media`: address and key), from Central
 - **A picture that came from the preview stays** until the photo is next made ready; it is not made again when the service comes back.
 - **The key and the pictures cross the home network unencrypted** when the service's address is `http`. Give it an `https` address where that matters.
 - **Every picture is made again each time it is queued,** and two Frames that show one photo make it twice. A service could keep them; it does not yet.
-- **Not built yet:** converting a video, then finding what stands out and finding faces on the Pi. What stands out and faces are each one more question and one more function beside `picture.py`. A conversion is more: it takes minutes and its file is large, so it needs its own time limit, its file handed over as a file, and room of its own, or photos would wait behind it. That is settled with the videos.
+- **Videos** are a question of their own: [0070](0070-videos-in-the-queue.md).
+- **Not built yet:** finding what stands out and finding faces on the Pi. Each is one more question and one more function beside `picture.py`.

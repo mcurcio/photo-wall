@@ -61,8 +61,12 @@ export function waitsWords({ up, items }: FrameQueueRead): string {
     : "The Node is getting the next photo ready.";
 }
 
+/** As far as the Node has looked. */
+const isVideo = (item: QueueItem): boolean => item.plays !== null || item.why === "needs-a-media-service";
+
 export const itemName = (item: QueueItem): string =>
-  item.photo === null ? "A photo of no Photo source here" : `Photo dated ${captureDay(item.photo.taken_at)}`;
+  item.photo === null ? `A ${isVideo(item) ? "video" : "photo"} of no Photo source here`
+    : `${isVideo(item) ? "Video" : "Photo"} dated ${captureDay(item.photo.taken_at)}`;
 
 function addedWords(item: QueueItem): string {
   if (item.added === null) return "Picked by the Node";
@@ -70,19 +74,21 @@ function addedWords(item: QueueItem): string {
   return item.added_by === null ? "Added by a person" : `Added by ${item.added_by}`;
 }
 
-const WHY = { gone: "it is gone from the photo library", "not-a-photo": "it is no photo", unreadable: "the Node can't read it" } as const;
+const WHY = { gone: "it is gone from the photo library", "not-a-photo": "it is no photo", unreadable: "the Node can't read it",
+  "needs-a-media-service": "the Node has no media service to convert videos" } as const;
 
 function readyWords(item: QueueItem): string | null {
   switch (item.ready) {
     case "yes": case "waiting": return null;
-    case "working": return "Getting ready";
+    case "working": return item.plays === null ? "Getting ready" : "Being converted, which takes minutes";
     case "cannot": return `Can't be shown${item.why === null ? "" : `: ${WHY[item.why]}`}`;
   }
 }
 
-/** One line on an item: who put it there, its own time if it has one, and what stands in its way. */
+/** One line on an item: who put it there, its own time if it has one (a video's is its length), and what stands in its way. */
 export function itemLine(item: QueueItem): string {
-  const stays = item.stays === null ? null : `Shows for ${photoLength(item.stays)}`;
+  const stays = item.stays !== null ? `Shows for ${photoLength(item.stays)}`
+    : item.plays === null ? null : `Plays for ${photoLength(Math.max(1, Math.round(item.plays)))}`;
   return [addedWords(item), stays, readyWords(item)].filter((part) => part !== null).join(" · ");
 }
 

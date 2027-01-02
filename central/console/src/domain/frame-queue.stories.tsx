@@ -11,13 +11,19 @@ const DAY = 86400;
 const TAKEN = 1_741_000_000;
 const item = (number: number, more: Partial<QueueItem> = {}): QueueItem => ({
   id: `i${number}`, photo: { asset_id: `asset-${number}`, taken_at: TAKEN + number * DAY, width: 3000, height: 2000 },
-  stays: null, crop: null, added: null, added_by: null, ready: "yes", why: null, ...more,
+  stays: null, crop: null, added: null, added_by: null, ready: "yes", why: null, plays: null, ...more,
 });
 const EVERYDAY: FrameQueueRead = {
   id: "everyday.kitchen", kind: "everyday", on_top: true, on_screen: true, version: 7, seconds: 60, tops_up_below: 8,
   picks: "fine", until: null, up: item(1),
   items: [item(2, { added: "person", added_by: "Anna", stays: 300 }), item(3), item(4, { ready: "working" }),
     item(5, { photo: null }), item(6, { added: "program", ready: "cannot", why: "gone" })],
+};
+/** One plays, one is ready, one is being converted and one never will be. */
+const VIDEOS: FrameQueueRead = {
+  ...EVERYDAY, up: item(1, { plays: 42.4 }),
+  items: [item(2, { plays: 12 }), item(3), item(4, { ready: "working", plays: 95 }),
+    item(5, { added: "person", added_by: "Anna", ready: "cannot", why: "needs-a-media-service" })],
 };
 const done = () => Promise.resolve(null);
 const SOURCES = [{ ref: "Family:3", name: "Family", library: "main" }, { ref: "Holidays:1", name: "Holidays", library: "main" }];
@@ -38,6 +44,7 @@ type Story = StoryObj<typeof meta>;
 
 /** What is up, and what comes next: picked by the Node, added by a person, getting ready, one that can't be shown. */
 export const Default: Story = {};
+export const Videos: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [VIDEOS] } } };
 /** Another Photo source shown for a while, with its way back. */
 export const ShowNow: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [
   { ...EVERYDAY, on_top: false, on_screen: false },

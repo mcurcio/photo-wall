@@ -479,14 +479,21 @@ name = "Media work knows neither a queue nor Central's stores"
 type = "forbidden"
 source_modules = ["media.work"]
 forbidden_modules = ["appliance", "player", "nodeapi", "central.infra", "central.db", "central.app", "central.registry",
-                     "central.fleet", "central.planner", "central.coordination", "media.worker", "media.prepare",
+                     "central.fleet", "central.planner", "central.coordination", "media.worker",
                      "psycopg", "procrastinate", "cv2", "central.photo_library.own_show", "contracts.node_queue"]
+
+[[tool.importlinter.contracts]]
+# Decision 0070: a Pi has neither ffmpeg nor what media/prepare.py stands on.
+name = "Only where clips are made is the conversion reached"
+type = "forbidden"
+source_modules = ["appliance.content", "media.work.client", "media.work.door", "media.work.bench", "media.work.clip"]
+forbidden_modules = ["media.prepare", "media.work.clip_room"]
 
 [[tool.importlinter.contracts]]
 name = "Media work points down"
 type = "layers"
 containers = ["media.work"]
-layers = ["service | client", "door | bench", "alone | picture | heif", "model"]
+layers = ["service", "client | clip_room", "door | bench", "alone | picture | heif", "clip", "model"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

@@ -17,7 +17,7 @@ from uuid import UUID
 from pydantic import AfterValidator, Field, model_validator
 
 from contracts.identifiers import IDENTIFIER_PATTERN, Identifier, Instant
-from contracts.models import Model, OutputBinding, PhotoCrop, Variant
+from contracts.models import Model, OutputBinding, PhotoCrop, Positive, Variant
 from contracts.wire_codec import encode
 from contracts.wire_model import decoded
 
@@ -54,11 +54,22 @@ def item_of(assignment_id: str) -> str | None:
 
 
 class ReadyItem(Model):
-    """One item made ready. `seconds`: its turn, the cross-fade into the next included."""
+    """One item made ready. `seconds`: its turn, the cross-fade into the next included. A video's begins with the
+    cross-fade that brings it, for it plays from there: with its own length it is seen whole. In a longer turn it
+    starts again."""
     id: ItemId
     variant: Variant
     crop: PhotoCrop
     seconds: Seconds
+
+    def ends(self, start: float, fade_in: float) -> float:
+        """When a turn that begins to show at `start` is over."""
+        return start + self.seconds + (fade_in if self.variant.duration is None else 0)
+
+    @property
+    def longest_lead(self) -> float:
+        """The longest cross-fade its turn has room for: a video's turn holds both of its own."""
+        return self.seconds / (1 if self.variant.duration is None else 2)
 
 
 class FrameQueue(Model):
@@ -77,9 +88,7 @@ class FrameQueue(Model):
         listed = self.listed()
         if not listed or len({item.id for item in listed}) != len(listed):
             raise ValueError("a queue lists each item once, and at least one")
-        if any(item.variant.duration is not None for item in listed):
-            raise ValueError("a queue's item is a still")
-        if any(self.lead > item.seconds for item in listed):
+        if any(self.lead > item.longest_lead for item in listed):
             raise ValueError("a queue's lead exceeds a turn")
         return self
 
@@ -247,7 +256,7 @@ class Done(Model):
     done: Literal[True] = True
 
 
-Why = Literal["gone", "not-a-photo", "unreadable"]
+Why = Literal["gone", "not-a-photo", "unreadable", "needs-a-media-service"]
 """Why an item cannot be shown."""
 Picks = Literal["fine", "none-found", "unreachable", "refused"]
 """What became of the last the Node looked for: nothing suits, or the library is away or refuses."""
@@ -255,7 +264,8 @@ Picks = Literal["fine", "none-found", "unreachable", "refused"]
 
 class ItemView(Model):
     """`added_by`: None for a pick of the Node's own. `ready`: `waiting` until it is among the next AHEAD;
-    `cannot`, with `why`, is passed over at its turn. `crop`: as asked for; None: where the Node puts it."""
+    `cannot`, with `why`, is passed over at its turn. `crop`: as asked for; None: where the Node puts it. `plays`: a
+    video's own length, once the Node knows the item is one; it stays that long unless asked otherwise."""
     id: ItemId
     show: Identifier
     stays: Seconds | None = None
@@ -263,6 +273,7 @@ class ItemView(Model):
     added_by: Asker | None = None
     ready: Literal["yes", "working", "waiting", "cannot"] = "waiting"
     why: Why | None = None
+    plays: Positive | None = None
 
 
 class ShownNow(Model):

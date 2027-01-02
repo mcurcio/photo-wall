@@ -951,9 +951,10 @@ export interface QueueItem {
   crop: PhotoCrop | null;
   id: string;
   photo: QueuePhoto | null;
+  plays: number | null;
   ready: "yes" | "working" | "waiting" | "cannot";
   stays: number | null;
-  why: ("gone" | "not-a-photo" | "unreadable") | null;
+  why: ("gone" | "not-a-photo" | "unreadable" | "needs-a-media-service") | null;
 }
 
 export interface QueuePhoto {

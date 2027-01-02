@@ -135,6 +135,8 @@ RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0700 \
 # the hub reads it. Owned by the runtime identity so a fresh Docker volume mounted here is populated
 # writable for `wall`; nothing in it outlives a hub start (E3b design §12).
 RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0755 /var/lib/photo-wall/hub
+# The media service's clips (decision 0070, compose.yaml `media`), so a fresh volume there is writable for `wall` too.
+RUN install -d -o "$PHOTO_WALL_PUID" -g "$PHOTO_WALL_PGID" -m 0700 /var/lib/photo-wall/clips
 VOLUME ${PHOTO_WALL_CACHE_ROOT}
 USER wall
 # The release this image is built as (central/version.py RELEASE_ENV, "v0.45.0"): pipeline.yml's
@@ -150,7 +152,7 @@ FROM media-worker AS media-test
 # layering it over the worker adds the test group and leaves the project install in place.
 COPY --link --from=dev-deps /app/.venv /app/.venv
 COPY --link tests ./tests
-CMD ["python", "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest-cache", "tests/test_prepare.py"]
+CMD ["python", "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest-cache", "tests/test_prepare.py", "tests/test_media_clips.py"]
 
 FROM deps AS central
 COPY --link --from=source /app /app

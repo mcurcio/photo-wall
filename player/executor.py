@@ -1018,7 +1018,7 @@ class Executor:
         elsewhere |= {a.layer.variant.asset_id for a in self._assignments.values()
                       if is_own(a.layer.assignment_id) and a.layer.output_id != output_id
                       and a.layer.variant is not None and a.layer.end > now}
-        held = {key for key, path in self._own_files.items() if path is not None} - self._own_refused
+        held = self._own_held()
         given = {*self._own_begun.get(output_id, ()), *(item_of(turn.assignment_id) for turn in turns)}
         while last is None or last.end - queue.lead < until:
             layer = next_turn(queue, binding, last, at=max(now, at), after=self._own_last.get(output_id),
@@ -1031,13 +1031,17 @@ class Executor:
             given.add(item_of(layer.assignment_id))
             last = layer
 
+    def _own_held(self) -> set[str]:
+        """The own queues' files that are here and can be drawn, by variant key."""
+        return {key for key, path in self._own_files.items() if path is not None} - self._own_refused
+
     def _own_turns(self, output_id: str, queue: FrameQueue | None, now: float) -> tuple[Layer, ...]:
         """The turns of the own queue on one Frame that stand (player/queue_turns.py `standing`), the others
         dropped, and sooner where the picture on screen is to go (`hastened`). A photo that could not be drawn
         is left out for as long as it is listed."""
         own = {key: a for key, a in self._assignments.items() if is_own(key) and a.layer.output_id == output_id}
         self._own_refused |= {a.source for a in own.values() if a.source is not None and a.failure == "decode"}
-        turns = standing((a.layer for a in own.values()), queue, refused=self._own_refused, now=now,
+        turns = standing((a.layer for a in own.values()), queue, refused=self._own_refused, held=self._own_held(), now=now,
                          first=self._uncovered.get((output_id, OWN_RUN), now),
                          settle=self.prepare_lead + (0.0 if queue is None else queue.lead))
         if queue is not None:

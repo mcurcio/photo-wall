@@ -139,7 +139,7 @@ class FrameQueueService:
             return QueueItem(id=item.id, photo=photos.get(item.show), stays=item.stays, crop=item.crop,
                              added=None if item.added_by is None else item.added_by.kind,
                              added_by=None if item.added_by is None else names.get(item.added_by.name),
-                             ready=item.ready, why=item.why)
+                             ready=item.ready, why=item.why, plays=item.plays)
         return tuple(FrameQueueRead(
             id=queue.id, kind="everyday" if queue.show_now is None else "show-now", on_top=queue.on_top,
             on_screen=queue.on_screen, version=queue.version, seconds=queue.seconds, tops_up_below=queue.tops_up_below,
