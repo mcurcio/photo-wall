@@ -24,9 +24,9 @@ from contracts.node_kept_pictures import DisplayPicture, Hold
 from contracts.node_picture import SignalRange, TestPatternAsk
 from contracts.tuning import TestPattern
 
-# A frames row `f` and this join give SETUP_COLUMNS (null with no sitting, no hold, or a sitting made
+# A frames row `f` and this join give SETUP_COLUMNS (null with no sitting or an ended one, no hold, or a sitting made
 # for another Display than `d`, the one seen).
-SETUP_JOIN: Final = ("LEFT JOIN frame_setup_sittings st ON st.frame_id=f.id AND st.display_id=d.id "
+SETUP_JOIN: Final = ("LEFT JOIN frame_setup_sittings st ON st.frame_id=f.id AND st.display_id=d.id AND st.ended IS NULL "
                      "LEFT JOIN frame_holds fh ON fh.frame_id=f.id")
 SETUP_COLUMNS: Final = ("st.lease_until AS setup_lease_until, st.drawing AS setup_drawing, st.ask AS setup_ask, "
                         "(st.sitting->>'plain_lux')::float8 AS setup_plain_lux, "

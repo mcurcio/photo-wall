@@ -63,6 +63,8 @@ Amended 2027-01-01. The first version drew Brightness in the lamps' color, dimme
 
 **Each setting is turned in one place.** A line of the checklist has a fault a picture shows, or the reason none can; the file's check refuses both and neither. The first kind is asked for only by the tool that has that picture up, the second only by the list. So no setting is turned over another's picture.
 
+**What is said of the list is kept as it is said** (`frame_setup_said`, one row a Frame and display, migration 177), not with the button alone: going through a TV's menus takes minutes, and a page that closed lost it all. The button still hands the list in, and only that marks the settings gone through. Any phone that opens the list carries on from there.
+
 **What every look rests on comes first.** Turning off what dims the picture changes blacks, whites and light, so Does it hold? follows the list, before any look is taken. Brightness asks it again at the light it set, because a TV may dim at one light and not at another.
 
 **A setting gone through is marked at once,** and "No, it was all set" takes the mark back: who stops at that question is not told that all is as it was. Who stops with the remote in hand, before pressing "Look again", is not noticed.

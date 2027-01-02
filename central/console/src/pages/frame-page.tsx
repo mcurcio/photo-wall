@@ -270,7 +270,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         )}
         {tab === "overview" && setup.following && setup.view?.sitting != null && (
           <SittingStep sitting={setup.view.sitting} lights={setup.view.lights} busy={setup.busy}
-            problem={setup.problem} onAnswer={setup.answer} onStop={setup.stop} />
+            problem={setup.problem} onAnswer={setup.answer} onSay={setup.say} onStop={setup.stop} />
         )}
         {tab === "overview" && !setup.following && (
           <>

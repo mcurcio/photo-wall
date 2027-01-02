@@ -99,6 +99,17 @@ export function nextWords(view: SetupView): { tool: ToolId; label: string; waits
 /** A tool that closed by itself: nobody was here to answer it. */
 export const CLOSED = "Stopped. What you matched is kept.";
 
+const BY_ITSELF: Record<string, string> = {
+  left: "when its page was left", silent: "because its page was closed or asleep for too long", "display-gone": "because Hearth stopped seeing the TV",
+};
+/** The tool used last, if it closed with nobody's Stop: which, when and why. */
+export function closedWords(view: SetupView, now: number | null): string | null {
+  const why = view.last == null ? undefined : BY_ITSELF[view.last.how];
+  if (view.last == null || why === undefined) return null;
+  return `${toolName(view, view.last.tool)} closed ${sinceTime(view.last.at, now ?? undefined)}, ${why}. What you finished is kept`
+    + `${view.last.tool === "tv-settings" ? ", and so is what you said of each setting" : ""}.`;
+}
+
 /** "First evening · 3 of 7". */
 export const placeWords = (sitting: SittingView): string | null =>
   sitting.place === null ? null : `First evening · ${sitting.place[0]} of ${sitting.place[1]}`;

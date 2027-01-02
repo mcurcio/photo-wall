@@ -71,10 +71,12 @@ from central.frame_lighting.views import PaperProfilesView, PaperProfileView
 from central.frame_setup.views import (
     HoldChange,
     LightChangesChange,
+    SettingSaid,
     SetupAnswer,
     SetupHere,
     SetupOpen,
     SetupRefusal,
+    SetupStop,
     SetupView,
 )
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
@@ -201,7 +203,7 @@ from contracts.room_light import (
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
-    RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange, LightChangesChange,
+    RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, SetupStop, SettingSaid, HoldChange, LightChangesChange,
     NotificationSettings, ChannelAdd, ChannelChange, OwnShowChoice,
     QueueEdit, QueuePress, ShowSource)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads

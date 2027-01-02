@@ -46,6 +46,7 @@ CENTRAL = frozenset({
 # samples and camera corrections. 144 (decision 0048): setting a Frame up by eye. 150 (decision 0050):
 # what stays wrong, and who is told. 170 (decision 0061): when the newest word on a Frame's power was said.
 # 171 (decision 0063): the photo source each Node shows of its own. 176 (decision 0048): what a light's change does to a match.
+# 177 (decisions 0048, 0066): what was said of the TV's settings, before the list is handed in.
 SINCE = {"131": frozenset({"operators", "operator_sessions"}), "132": frozenset({"frame_status"}),
          "141": frozenset({"frame_skips", "frame_pauses", "never_show"}),
          "143": frozenset({"display_setup_runs", "display_found", "lamp_tables", "daylight_samples",
@@ -54,7 +55,8 @@ SINCE = {"131": frozenset({"operators", "operator_sessions"}), "132": frozenset(
          "150": frozenset({"problems", "problem_messages", "notification_channels"}),
          "170": frozenset({"power_said"}),
          "171": frozenset({"own_shows"}),
-         "176": frozenset({"frame_setup_choices"})}
+         "176": frozenset({"frame_setup_choices"}),
+         "177": frozenset({"frame_setup_said"})}
 # Every one of 128's tables a migration after it dropped, by migration. 142 (decision 0042): what a Node
 # states of itself leaves PostgreSQL.
 GONE = {"142": frozenset({"node_states"})}
@@ -124,8 +126,8 @@ def test_central_runs_on_128s_tables_those_added_since_and_procrastinates(regist
     142 dropped, the two of 131, the one of 132, the three of 141, the five of 143, the four of
     144, the three of 150, the one of 170, the one of 171, and Procrastinate's four: 64."""
     added, gone = frozenset().union(*SINCE.values()), frozenset().union(*GONE.values())
-    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 21
+    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 22
     assert gone <= CENTRAL and len(gone) == 1
     with registry.db.transaction() as conn:
         tables = _tables(conn)
-    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 65
+    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 66

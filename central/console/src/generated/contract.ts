@@ -460,6 +460,12 @@ export interface KelvinColour {
   kind: "kelvin";
 }
 
+export interface LastEndedView {
+  at: number;
+  how: string;
+  tool: ToolId;
+}
+
 export interface LibraryCause {
   kind: "library";
 }
@@ -1151,6 +1157,11 @@ export interface SetStay {
   stays?: number | null;
 }
 
+export interface SettingSaid {
+  control: string;
+  said: "done" | "not-on-tv" | "greyed-out";
+}
+
 export interface SetupAnswer {
   answer: Answer;
   sequence: number;
@@ -1200,6 +1211,11 @@ export interface SetupStepView {
   wrong: Sketch[];
 }
 
+export interface SetupStop {
+  left?: boolean;
+  sitting_id: string;
+}
+
 export interface SetupToolView {
   about: string;
   at: number | null;
@@ -1218,6 +1234,7 @@ export interface SetupView {
   first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;
+  last?: LastEndedView | null;
   light_changes: "start-again" | "carry-on";
   lights: SetupLightView[];
   next: ToolId | null;
@@ -2081,6 +2098,12 @@ export const LIMITS = {
   SetStay: {
     item: {
       pattern: "^[a-z0-9]{1,32}$",
+    },
+  },
+  SettingSaid: {
+    control: {
+      maxLength: 64,
+      minLength: 1,
     },
   },
   SetupAnswer: {

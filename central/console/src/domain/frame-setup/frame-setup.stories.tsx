@@ -24,6 +24,8 @@ export const ByDay: Story = { args: { view: BY_DAYLIGHT } };
 export const Finished: Story = { args: { view: FINISHED } };
 /** A tool just ended: what it means. */
 export const JustEnded: Story = { args: { ended: { words: "Brightness is set, and white on the screen matches paper.", next: null } } };
+/** The tool used last closed with nobody's Stop: which, when and why. */
+export const ClosedByItself: Story = { args: { view: { ...PARTLY, last: { tool: "tv-settings", how: "left", at: EVENING - 1800 } }, now: EVENING } };
 /** Something could not be told: the setup goes on. */
 export const Unsure: Story = { args: { ended: { words: "That's fine. Hearth keeps its standard setting, and you can look again any time.", next: null } } };
 /** The lamps together did not add up: the greys are named, and offered. */
