@@ -12,7 +12,7 @@ stopping anywhere loses nothing.
 
 A tool that may have changed the TV opens a display state (work_out.py) before it is judged by: the old
 values stay in use until Tonight's room ties the new state. The TV's own tools match no card and set no value of
-Photo Wall's but the signal's range.
+Hearth's but the signal's range.
 """
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ class Sitting(Model):
 class Outcome:
     """What an answer leads to. `sitting` None: over, `ended` saying how. `keep`: matches to append, in
     order. `undo`: withdraw the newest match this sitting kept. Effects on settings are few and named:
-    `neutral` (Photo Wall's contrast, gamma and colour temperature, but for a trim), `signal_range` (to keep),
+    `neutral` (Hearth's contrast, gamma and colour temperature, but for a trim), `signal_range` (to keep),
     `light_changes` (the Frame's choice from now on)."""
     sitting: Sitting | None
     keep: tuple[Seen, ...] = ()
@@ -871,7 +871,7 @@ def _kept(sitting: Sitting, known: Facts) -> Outcome:
     if not after.tied and (room or (sitting.kind is Kind.ROOM and not _can_tie(known))):
         seen = seen.model_copy(update={"fresh": True})      # no light known from before was there: it starts over
         after = _with(known, seen)
-    # The first match after the TV was set, whatever tool makes it: Photo Wall's own contrast, gamma and color
+    # The first match after the TV was set, whatever tool makes it: Hearth's own contrast, gamma and color
     # temperature go back to neutral.
     neutral = known.state.reason != "first" and not known.state.matched
     if sitting.tool is ToolId.LAMPS:
@@ -1131,7 +1131,7 @@ def _undone(sitting: Sitting, house: House) -> Outcome:
 
 def drawing_of(sitting: Sitting, house: House) -> Drawing | None:
     """The sitting's picture; None: the Frame's own (photos). A tool of the TV has its reference picture up from
-    its first step to its last, drawn before anything Photo Wall knows is looked at."""
+    its first step to its last, drawn before anything Hearth knows is looked at."""
     screen, ask = house.screen, sitting.ask
     if TOOLS[sitting.tool].group == "tv":
         return reference.picture(sitting.tool, step_of(sitting), screen, dark=sitting.dark)

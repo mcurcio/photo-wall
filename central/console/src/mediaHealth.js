@@ -321,7 +321,7 @@ function sourceStep(sources, refs, pools, now) {
     title: "The Source",
     state: "stop",
     text: read.some((entry) => entry.pool.checking)
-      ? "Photo Wall is still reading this Scene's Sources."
+      ? "Hearth is still reading this Scene's Sources."
       : "None of this Scene's Sources has photos yet.",
   };
 }

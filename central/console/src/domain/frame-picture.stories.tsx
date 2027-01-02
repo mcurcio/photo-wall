@@ -143,7 +143,7 @@ export const SomeoneElse: Story = {
   args: {
     session: {
       ...SESSION, phase: "idle", latest: null,
-      waitingFor: "Someone else is adjusting this display's picture. Photo Wall connects as soon as they finish.",
+      waitingFor: "Someone else is adjusting this display's picture. Hearth connects as soon as they finish.",
     },
   },
 };
@@ -152,7 +152,7 @@ export const Refused: Story = {
   args: {
     session: {
       ...SESSION,
-      error: { words: "This display does not offer that setting, so Photo Wall cannot set it.", code: "not_offered" },
+      error: { words: "This display does not offer that setting, so Hearth cannot set it.", code: "not_offered" },
     },
   },
 };
@@ -180,7 +180,7 @@ export const ChangedOnTheButtons: Story = {
     },
   },
 };
-/** The Photo Wall (software) section alone (below the fold of the whole tab): contrast, colour
+/** The Hearth (software) section alone (below the fold of the whole tab): contrast, colour
  * temperature and gamma at no change, the Display's light as kept, and the White pattern's line. */
 export const PhotoWallSection: Story = {
   render: () => <PhotoWallSettings view={VIEW} session={SESSION} ready />,
@@ -243,7 +243,7 @@ export const TestPatternBlackLevelShown: Story = {
 export const TestPatternTargetPreSoftwareShown: Story = {
   render: () => pattern({ pattern: "target-pre-software", state: "shown" }, "target-pre-software"),
 };
-/** The screen target through Photo Wall's settings, chosen in this visit; the Node has not shown it yet. */
+/** The screen target through Hearth's settings, chosen in this visit; the Node has not shown it yet. */
 export const TestPatternTargetPostSoftwareWaiting: Story = {
   render: () => pattern({ pattern: "target-post-software", state: "waiting" }, "target-post-software"),
 };

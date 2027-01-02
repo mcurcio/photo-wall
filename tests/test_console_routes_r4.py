@@ -557,7 +557,7 @@ def _shell_own(graph):
 
 def _catalog(graph):
     """The design system's model-free members (design tokens, primitives, patterns): they know no
-    Photo Wall concept (S1), so they hold no display control and every side shares them."""
+    Hearth concept (S1), so they hold no display control and every side shares them."""
     return {module.name for module in graph if _layer(module) in MODEL_FREE}
 
 
@@ -815,7 +815,7 @@ def test_routes_parse_format_and_round_trip():
 
 # Top to bottom; a layer imports its own and the layers below it.
 LAYERS = ("pages", "domain", "patterns", "ui", "design")
-# Layers that know no Photo Wall concept: they import no console module outside the layers.
+# Layers that know no Hearth concept: they import no console module outside the layers.
 MODEL_FREE = {"patterns", "ui", "design"}
 MODELS = {"facts.js", "health.js", "join.js", "players.js", "routes.js"}
 # What a page or a domain component may import from outside the catalog: the models, the node

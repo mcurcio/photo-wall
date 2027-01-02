@@ -2,7 +2,7 @@
 
 `LibraryChecks` with the real `ImmichClient` over the fake store, against the Immich fixture's
 content set (slice FX1, tests/support/immich_library.py): Immich answers every match question and
-Photo Wall only subtracts (design rule 1). Labels are the fixture's.
+Hearth only subtracts (design rule 1). Labels are the fixture's.
 """
 
 import os

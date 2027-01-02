@@ -5,7 +5,7 @@ been done in the past"; "View and restore"; migration 096).
 Every console write goes through the operator API the Picture tab calls; every Pi answer travels
 the link store and its report judge (tests/test_display_picture_settings.py `_picture_report`).
 (1) Done appends one kept-done entry and the route lists it; (2) Copy appends kept-copied on each
-copied target only; (3) a change made outside Photo Wall is recorded before the next kept write;
+copied target only; (3) a change made outside Hearth is recorded before the next kept write;
 (4) an entry from before the Display's light restores today's light; (5) Restore loads an entry into the draft and Done names
 it; (6) Restore's refusals in order; (7) what Restore skips; (9) the page and Central's time;
 (10) retention; (11) one transaction; (12) every `at` is UTC.
@@ -97,7 +97,7 @@ def _kept_rows(registry) -> list[dict]:
 
 
 def _append(registry, display_id: UUID, picture: DisplayPicture) -> UUID:
-    """An entry written through the store as Copy writes one (for entries Photo Wall could no longer
+    """An entry written through the store as Copy writes one (for entries Hearth could no longer
     write today: a code since withdrawn, an older recipe)."""
     with registry.db.transaction() as conn:
         return append_kept_in(conn, display_id, PictureRecord(PictureEntryKind.KEPT_COPIED, picture, None, None,

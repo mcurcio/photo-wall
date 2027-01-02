@@ -13,7 +13,7 @@ import { useMutate } from "./useMutate.js";
  * @typedef {{kind: "requested"|"unknown"|"failed", before: object|null, message: string}} CheckFeedback
  */
 
-export const CHECK_REQUESTED = "Check requested. Photos keep playing while Photo Wall reads Immich.";
+export const CHECK_REQUESTED = "Check requested. Photos keep playing while Hearth reads Immich.";
 export const CHECK_UNKNOWN = "The request's outcome is unknown. Look at the Source's state before asking again.";
 
 /**

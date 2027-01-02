@@ -28,7 +28,7 @@ export interface PictureHistoryProps {
 const TITLE = "History";
 const INTRO = "Every change to this display's picture, newest first. Restore puts one back in the editor; "
   + "press Done to keep it.";
-const UNRECORDED = "This display's values changed outside Photo Wall since its last kept change. "
+const UNRECORDED = "This display's values changed outside Hearth since its last kept change. "
   + "The next Done records them.";
 const EMPTY = "No changes yet. They appear here when you adjust this display, press Done or Copy.";
 const OPEN_FIRST = "Open while the editor runs";
@@ -42,7 +42,7 @@ export const WHAT: Record<PictureEntryKind, string> = {
   "kept-done": "Kept (Done)",
   "kept-copied": "Kept (Copy from another display)",
   "kept-set-up": "Kept (Set up by eye)",
-  "kept-unrecorded": "Changed outside Photo Wall",
+  "kept-unrecorded": "Changed outside Hearth",
   "sent-draft": "Tried, not kept",
   "sent-back": "Put back",
   "sent-kept": "Kept values sent again",
@@ -60,7 +60,7 @@ const REFUSALS: Record<string, string> = {
   other_display: "That change was another display's. Use Copy.",
   unknown_entry: "That change is no longer in the history.",
   stale_sequence: "Another window changed this display's picture at the same moment.",
-  unreachable: "Photo Wall's server did not answer.",
+  unreachable: "Hearth's server did not answer.",
 };
 
 /** The display's settings by code, as the Picture tab's read names and ranges them. */
@@ -78,7 +78,7 @@ function hardwareLabel(rows: Rows, code: string): string {
 
 /**
  * Every value of one entry, in the Picture tab's order and units: each display setting set in
- * Photo Wall (by its picture-list name), the three Photo Wall values, the Display's light, the
+ * Hearth (by its picture-list name), the three Hearth values, the Display's light, the
  * signal range, and the test pattern when one was up. An entry from before the Display had a light
  * (`picture.light` null) says its light was not recorded.
  */
@@ -144,15 +144,15 @@ export function historyProblem({ readError, refused, what, words, onRetry }: {
   if (readError !== null) {
     return (
       <ProblemCard scope="central" variant="inline" verdict={{ severity: "unknown", label: "Can't tell", receipt: null }}
-        what={`Photo Wall's server did not answer with ${what}.`} doing={null}
+        what={`Hearth's server did not answer with ${what}.`} doing={null}
         action={{ label: "Retry", onAction: onRetry }}
-        details={<Note>{`Photo Wall's answer: ${readError}`}</Note>} />
+        details={<Note>{`Hearth's answer: ${readError}`}</Note>} />
     );
   }
   if (refused === null) return undefined;
   return (
     <ProblemCard scope="central" variant="inline" live verdict={{ severity: "notice", label: "Not restored", receipt: null }}
-      what={words(refused)} doing={null} details={<Note>{`Photo Wall's answer: ${refused}`}</Note>} />
+      what={words(refused)} doing={null} details={<Note>{`Hearth's answer: ${refused}`}</Note>} />
   );
 }
 
@@ -219,7 +219,7 @@ export function PictureHistoryList({
   ];
   const problem = historyProblem({
     readError, refused: outcome !== null && "error" in outcome ? outcome.error : null, what: "this display's history",
-    words: (code) => REFUSALS[code] ?? "Photo Wall refused the restore.", onRetry,
+    words: (code) => REFUSALS[code] ?? "Hearth refused the restore.", onRetry,
   });
   return (
     <HistoryList title={TITLE} intro={INTRO} notice={notes.length === 0 ? undefined : notes.join(" ")}

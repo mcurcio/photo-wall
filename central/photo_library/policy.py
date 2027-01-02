@@ -51,8 +51,8 @@ DRAFT_KEEP_SECONDS: Final = 86400
 IMMICH_WEB_TYPES: Final[frozenset[str]] = frozenset({
     "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/avif",
     "image/svg+xml", "image/bmp"})
-# The still types Photo Wall's preparation reads (follow-ups 2026-10-11, slice A5; Pillow decodes
-# each, media/prepare.py STILL_FORMATS): the one home of "Photo Wall can read this file". The copy
+# The still types Hearth's preparation reads (follow-ups 2026-10-11, slice A5; Pillow decodes
+# each, media/prepare.py STILL_FORMATS): the one home of "Hearth can read this file". The copy
 # ladder takes an unedited photo's original only when its type is here
 # (central/photo_library/rendition.py `ladder_of`); the Immich client downloads only these and
 # videos. Here, not in media/, because the ladder is pure and the fit rule reads it too.
@@ -156,7 +156,7 @@ def copies_in_immich(kind: Kind, edited: bool, original_type: str | None,
                      full_size_copies: bool | None) -> dict[ImmichCopy, bool | None]:
     """Which copies Immich v2.5.6 keeps for one asset (follow-ups 2026-10-11, slice A3; facts:
     Immich media.service.ts): thumbnail, preview and original always (a video: original only;
-    its stills are not Photo Wall's); a full-size copy when the photo is edited, else when its
+    its stills are not Hearth's); a full-size copy when the photo is edited, else when its
     original's type is not in IMMICH_WEB_TYPES and the connection's full-size copies are on
     (`full_size_copies`; None, or an unknown `original_type`: None, cannot tell). Keys in the
     order thumbnail, preview, fullsize, original. Pure."""

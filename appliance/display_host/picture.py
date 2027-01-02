@@ -1,5 +1,5 @@
 """The Pi's picture controller: carries out each picture document (the display's own settings and
-Photo Wall's, each on its own) and reports back (decision 0022; the picture split, slices S1 and
+Hearth's, each on its own) and reports back (decision 0022; the picture split, slices S1 and
 S3; from roadmap 1c's controller).
 
 Pure core, effects at the edges. `operations_for`, `pattern_in_force`, `judged`, `write_order`
@@ -32,7 +32,7 @@ Rules this module owns (one home each):
   a value back on its own.
 - **Write only what changed:** when the document's picture_change rose, only the hardware codes
   whose value differs from the change last carried out on the same display are written; on another
-  display (or with no record of the last), every code. A change that moves only Photo Wall's group
+  display (or with no record of the last), every code. A change that moves only Hearth's group
   touches no DDC/CI at all. Codes are written in `write_order` (list settings first, so a preset is
   chosen before the gains it moves), once the display is connected and its list is known. Each
   code is read first (a display that already has the value is not written), a value its range does
@@ -43,7 +43,7 @@ Rules this module owns (one home each):
   restarts it): `AppliedPictures` remembers it and its hardware.
 - **A change is answered while its hardware waits:** a change whose codes cannot be written yet
   (the display is not connected, or its list is not known) is still answered (`for_change`, with
-  the kept results of the codes it did not touch), so Photo Wall's group is never held by the
+  the kept results of the codes it did not touch), so Hearth's group is never held by the
   display's; the codes are written once the display and its list are there.
 - **At most two writes a second per display** (WRITE_GAP_SECONDS): some displays save each write
   to memory that wears, so the worker waits out the gap before a write.
@@ -64,7 +64,7 @@ Rules this module owns (one home each):
   echoed for the Output (frame protocol v4 `tag_picture`), or the new change when its operations
   equal the ones last presented, every operation compared (`_values`), the print look's too: a
   change that moves only a print-look field waits for the shell's echo.
-- **The base page's line** (`brightness_line`): the display's own brightness (Photo Wall has no
+- **The base page's line** (`brightness_line`): the display's own brightness (Hearth has no
   brightness of its own since decision 0028: the room's light dims the picture); it rides the shell's `picture` op beside the operations, and the shell forwards it to
   the overlay client (frame protocol v4 `brightness`).
 - **The signal step first** (display tuning, decision 0024, design rule 3): `_carry_out` runs it
@@ -237,7 +237,7 @@ class DisplayBrightness:
 
 def brightness_line(display: DisplayBrightness) -> str:
     """The base page's brightness line: the display's own brightness, named as the display's (U9):
-    "Brightness: display 46 %"; when the display did not take the brightness set in Photo Wall, "the
+    "Brightness: display 46 %"; when the display did not take the brightness set in Hearth, "the
     display did not take it"; when its brightness is not known, "as the display has it". Pure."""
     if display.set_here and not display.took:
         return "Brightness: the display did not take it"
@@ -753,7 +753,7 @@ class PictureController:
         kept = {code: result for code, result in earlier.items()
                 if code in document.hardware and code not in to_write}
         if document.hardware and (not connected or (to_write and offered is None)):
-            self._answer(output_id, port, document, kept)           # Photo Wall's group does not wait
+            self._answer(output_id, port, document, kept)           # Hearth's group does not wait
             return
         settings = {setting.code: setting for setting in offered or ()}
         results = dict(kept)

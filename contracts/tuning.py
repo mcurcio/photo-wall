@@ -26,15 +26,15 @@ from contracts.drawing import valid_drawing
 
 class TestPattern(StrEnum):
     """What a Frame shows instead of photos while its Display is tuned. WHITE and GREY_RAMP are
-    look patterns: they pass through every Photo Wall step and the Frame's mat, so they show what
+    look patterns: they pass through every Hearth step and the Frame's mat, so they show what
     photos get. BLACK_LEVEL is the raw signal: black (0) with steps 1..20 beside it, through no
-    Photo Wall step and no mat, so no setting can hide or fake a signal range fault.
+    Hearth step and no mat, so no setting can hide or fake a signal range fault.
 
     The two calibration targets (decisions 0026, 0027) draw the screen board (contracts/
     calibration_target.py, an OpenCV ChArUco board) in each Frame's opening, SCREEN_ROWS squares
     across its short side, its QR copies naming the port's picture change. TARGET_PRE_SOFTWARE is
     raw everywhere, as BLACK_LEVEL (the display's own controls are judged); TARGET_POST_SOFTWARE
-    passes every Photo Wall step but the mat shadow, everywhere (the residual Photo Wall's
+    passes every Hearth step but the mat shadow, everywhere (the residual Hearth's
     settings should cover). Either, in any order: the operator's choice (owner, 2026-10-13).
     Outside every Frame's opening stays black for all but DRAWING."""
     __test__ = False        # a domain name, not a pytest class
@@ -43,11 +43,11 @@ class TestPattern(StrEnum):
     GREY_RAMP = "grey-ramp"         # roadmap B5: steps of the signal from 0 to 100 % and a smooth ramp
     BLACK_LEVEL = "black-level"     # PLUGE-like (ITU-R BT.814): raw 0 with raw steps 1..20
     TARGET_PRE_SOFTWARE = "target-pre-software"     # the screen board, raw: the display alone
-    TARGET_POST_SOFTWARE = "target-post-software"   # the screen board through Photo Wall's steps
+    TARGET_POST_SOFTWARE = "target-post-software"   # the screen board through Hearth's steps
     # Display setup's measuring patches (decision 0041): the whole opening one colour, its level
     # (each channel a code 0..SIGNAL_LEVELS) carried beside the pattern (`PATCH_PATTERNS`).
     PATCH_RAW = "patch-raw"         # raw, as BLACK_LEVEL: the bare panel is measured
-    PATCH = "patch"                 # through Photo Wall's steps, the correction too: the check
+    PATCH = "patch"                 # through Hearth's steps, the correction too: the check
     # Setup by eye (decision 0048): boxes Central composed (contracts/drawing.py), raw, anywhere on
     # the screen: the one pattern drawn outside the Frame's opening too.
     DRAWING = "drawing"

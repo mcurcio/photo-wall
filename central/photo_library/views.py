@@ -135,7 +135,7 @@ class CopyView(Model):
     """One of Immich's copies of a photo (follow-ups 2026-10-11, slice A3). `in_immich`: whether
     Immich keeps it for this photo (`central.photo_library.policy.copies_in_immich`; None: cannot
     tell, the connection has not said whether full-size copies are on). `measured`: its size when
-    Photo Wall last downloaded it (its photo row's `copies`; None: never downloaded, and always None
+    Hearth last downloaded it (its photo row's `copies`; None: never downloaded, and always None
     for the original, whose size is `PhotoFacts.original`). The console says "size known after
     first use", never an assumed size."""
 
@@ -147,7 +147,7 @@ class CopyView(Model):
 class FrameCopy(Model):
     """What one Frame asks of a photo's copy, for the photo sheet (follow-ups review): its need
     (`central.photo_library.rendition.frame_need`: its Frame output; a Frame without one has no
-    FrameCopy), and whether Immich's preview, as Photo Wall last measured it, holds that need
+    FrameCopy), and whether Immich's preview, as Hearth last measured it, holds that need
     (`preview_holds`; None: the preview's size is not known yet)."""
 
     frame_id: str
@@ -156,7 +156,7 @@ class FrameCopy(Model):
 
 
 class PhotoFacts(Model):
-    """`GET /v1/operator/library/photos/{asset_id}` (slice A3): what Photo Wall knows of one pool
+    """`GET /v1/operator/library/photos/{asset_id}` (slice A3): what Hearth knows of one pool
     photo and its copies, read from its `library_assets` row (its revision and that revision's
     measured copies) and its media variants' records. `width` x `height` is the photo as
     Immich shows it (upright, edited). `original` None: no check with `withExif` has read it yet.

@@ -1,6 +1,6 @@
 import type { CentralErrorsView, SourceAttentionView } from "../../generated/contract";
 
-/* Central's errors as Central serves them, for the catalogue's stories: tonight's case (Photo Wall
+/* Central's errors as Central serves them, for the catalogue's stories: tonight's case (Hearth
  * can't read Family Room Lights from an older Galleria, the living room's Frame black under Central's
  * card), a smart Sensor that can't tell and the smart home's link closed. */
 

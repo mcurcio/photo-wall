@@ -516,7 +516,7 @@ def test_a_failed_home_read_shows_the_house_as_last_read_with_its_rows(page, reg
         banner = house_problems(page)
         expect(banner).to_have_count(1)
         expect(banner).to_contain_text(re.compile(rf"Central did not answer\. This is the house as last read at {TIME}\."))
-        expect(banner).to_contain_text("Photo Wall keeps trying.")
+        expect(banner).to_contain_text("Hearth keeps trying.")
         for name in ("Kitchen", "Hall"):
             expect(_tile(page, name)).to_contain_text(re.compile(rf"Can't tell since {TIME}"))
         _expect_row(page, "Hall", "Not showing", f"#/hardware/{pi.device_id}/player")
@@ -592,7 +592,7 @@ def test_each_wall_says_what_plays_now_and_a_frame_nothing_plays_on_is_resting(p
 def _expect_landed_on_home(page):
     expect(page.get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
     assert current_hash(page) == "#/home"
-    expect(page).to_have_title("Home · Photo Wall")
+    expect(page).to_have_title("Home · Hearth")
     nav = page.get_by_role("navigation", name="Sections", exact=True)
     expect(nav.get_by_role("link", name="Home", exact=True)).to_have_attribute("aria-current", "page")
     # The page updates by itself (0036 F2; console design §9): there is no Refresh button on it.
@@ -634,7 +634,7 @@ def test_the_console_lands_on_home_after_sign_in_through_a_provider(page, regist
         sign_in_with_provider(page, origin)
         _expect_landed_on_home(page)
         expect(_house_word(page, "All good")).to_be_visible()
-        expect(page.get_by_role("dialog", name="Sign in to Photo Wall", exact=True)).to_be_hidden()
+        expect(page.get_by_role("dialog", name="Sign in to Hearth", exact=True)).to_be_hidden()
 
 
 # --- The everyday actions (decision 0036, As built: slice 3; UX spec .claude/runs/home-actions/UX.md) -----------

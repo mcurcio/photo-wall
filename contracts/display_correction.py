@@ -1,4 +1,4 @@
-"""A Display's software correction: what Photo Wall does for what the display's own settings could
+"""A Display's software correction: what Hearth does for what the display's own settings could
 not fix (decision 0041). Stdlib only: Central, Display Host and the Player all read it.
 
 - `tone`: three curves (red, green, blue), each TONE_KNOTS knots uniform in the encoded

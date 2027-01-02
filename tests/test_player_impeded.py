@@ -32,10 +32,10 @@ from contracts.room_light import (
 from player.impediment import impeded
 
 GRANT = "0b8f7c4e-3a1d-4c2b-9e6f-5d4c3b2a1f0e"
-FAMILY = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-                      line2="Its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall")
+FAMILY = CentralWords(line1="Hearth can't read Family Room Lights · since 29 Oct 18:05",
+                      line2="Its last word: off (26 Oct 15:35) · see Needs attention in Hearth")
 DAYLIGHT = CentralWords(line1="Home Assistant can't tell Daylight · since 29 Oct 17:00",
-                        line2="Its last reading: 0 lx · see Needs attention in Photo Wall")
+                        line2="Its last reading: 0 lx · see Needs attention in Hearth")
 PAPER = Paper(whiteness=.9, ink_density=2)
 
 

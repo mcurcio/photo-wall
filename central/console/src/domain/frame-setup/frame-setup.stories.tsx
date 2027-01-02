@@ -25,7 +25,7 @@ export const Finished: Story = { args: { view: FINISHED } };
 /** A tool just ended: what it means. */
 export const JustEnded: Story = { args: { ended: { words: "Brightness is set, and white on the screen matches paper.", next: null } } };
 /** Something could not be told: the setup goes on. */
-export const Unsure: Story = { args: { ended: { words: "That's fine. Photo Wall keeps its standard setting, and you can look again any time.", next: null } } };
+export const Unsure: Story = { args: { ended: { words: "That's fine. Hearth keeps its standard setting, and you can look again any time.", next: null } } };
 /** The lamps together did not add up: the greys are named, and offered. */
 export const GreysOff: Story = { args: { ended: { words: "The lamps do not add up: the greys need another look, about two minutes. Your matches are kept.", next: "greys" } } };
 /** A TV that hides fine patterns: its greys rest on the lamps, unchecked. */

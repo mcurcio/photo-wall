@@ -97,7 +97,7 @@ export const STEPS = {
       { control: "motion", name: "Picture Clarity", path: null, value: "Off", why: "It invents pictures between the real ones.",
         no_picture: "The test pictures stand still.", said: "not-on-tv" },
     ] }),
-  black: words({ step: "black", title: "Dark squares", hint: "Photo Wall now sends black another way. Look once more.",
+  black: words({ step: "black", title: "Dark squares", hint: "Hearth now sends black another way. Look once more.",
     say: ["Two rows of dark squares are on black. Can you see any in the top row?"],
     buttons: choices("Yes, in the top row", "None in the top row", "Can't tell"), right: plain("Right: some squares in the top row") }),
   fix: words({ step: "lines-fix", control: "checklist", title: "Turn sharpness down",

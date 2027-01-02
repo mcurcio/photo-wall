@@ -2,7 +2,7 @@
 should find in it (run ledger .claude/runs/photo-4.md, slice FX1). Unit: no Immich.
 
 `MEMBERSHIP` is the expected pool of every named-test query: the labels in the pool, after
-Immich's matching and Photo Wall's subtractions (owner answers C3, C4, C5, C9; partners off by
+Immich's matching and Hearth's subtractions (owner answers C3, C4, C5, C9; partners off by
 default). A reference evaluator re-derives each row from the content set's own attributes, so the
 table and the content cannot drift apart, and every label is accounted for.
 """

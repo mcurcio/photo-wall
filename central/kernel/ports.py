@@ -252,7 +252,7 @@ class ThumbnailOrigin(Protocol):
     library's address and key (R22); Central names the item only by its one-way asset id.
 
     `into` follows `ReleaseOrigin.download`'s contract: it must not exist, is created `O_EXCL`
-    mode 0600, holds only Photo Wall's own re-encoding (no metadata) and is removed on any
+    mode 0600, holds only Hearth's own re-encoding (no metadata) and is removed on any
     failure. Raises `OriginUnavailable` (retry later) or `TerminalFailure` (for example the id
     is no longer servable, or the library refuses the item)."""
 

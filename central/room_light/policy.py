@@ -135,10 +135,10 @@ def doubted[F: (LightFacts, ReadingFacts, ColourFacts)](before: F | None, reason
 def doubt_words(name: str, doubt: Doubt, last: Kept[Dimmer] | Kept[Measured] | None,
                 clock: HouseClock) -> CentralWords:
     """Central's two lines for a light whose brightness reference is in `doubt` (DESIGN-r8 §7):
-    line 1 what is wrong and since when ("Photo Wall can't read Family Room Lights · since 29 Oct
-    18:05"; "Family Room Lights: its light can't tell · since …"; "Photo Wall lost the link to
+    line 1 what is wrong and since when ("Hearth can't read Family Room Lights · since 29 Oct
+    18:05"; "Family Room Lights: its light can't tell · since …"; "Hearth lost the link to
     Family Room Lights · since …"), line 2 the last word the Frame is drawn with and where to look
-    ("Its last word: off (26 Oct 15:35) · see Home in Photo Wall"). A light whose last
+    ("Its last word: off (26 Oct 15:35) · see Home in Hearth"). A light whose last
     word is a reading says "its sensor". Dates on the house's `clock` (its zone, 12 or 24 hours); a name too long for its line
     is shortened, so "since" always shows. Names the light, never an integration. Pure."""
     return _words(name, doubt, last, clock, sensor=last is not None and isinstance(last.value, Measured))
@@ -147,13 +147,13 @@ def doubt_words(name: str, doubt: Doubt, last: Kept[Dimmer] | Kept[Measured] | N
 def _words(name: str, doubt: Doubt, last: Kept[Dimmer] | Kept[Measured] | None, clock: HouseClock, *,
            sensor: bool) -> CentralWords:
     since = f" · since {clock.instant_words(doubt.since)}"
-    before, after = {DoubtReason.CANT_READ: ("Photo Wall can't read ", ""),
+    before, after = {DoubtReason.CANT_READ: ("Hearth can't read ", ""),
                      DoubtReason.CANT_TELL: ("", f": its {'sensor' if sensor else 'light'} can't tell"),
-                     DoubtReason.LINK_CLOSED: ("Photo Wall lost the link to ", "")}[doubt.reason]
+                     DoubtReason.LINK_CLOSED: ("Hearth lost the link to ", "")}[doubt.reason]
     room = CENTRAL_LINE_MAX - len(before) - len(after) - len(since)
     said = "none yet" if last is None else f"{_said(last.value)} ({clock.instant_words(last.at)})"
     return CentralWords(line1=f"{before}{_fit(name, room)}{after}{since}",
-                        line2=f"Its last word: {said} · see Home in Photo Wall")
+                        line2=f"Its last word: {said} · see Home in Hearth")
 
 
 def _said(value: Dimmer | Measured) -> str:

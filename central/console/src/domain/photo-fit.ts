@@ -145,12 +145,12 @@ export const REASON_WORDS: Readonly<Record<FitRefusal, string>> = {
   no_video_here: "this Frame shows no videos",
 };
 
-/** Photos the fit rule cannot judge yet: the size of the largest copy Photo Wall can read of them
+/** Photos the fit rule cannot judge yet: the size of the largest copy Hearth can read of them
  * (a RAW photo's preview) is being measured (follow-up S1). Pending, not refused: said apart
- * from the bar's reasons, in neutral words ("1 waiting to be measured · Photo Wall is reading
+ * from the bar's reasons, in neutral words ("1 waiting to be measured · Hearth is reading
  * its size from Immich"). */
 export function waitingWords(photos: number): string {
-  return `${countText(photos)} waiting to be measured · Photo Wall is reading ${photos === 1 ? "its" : "their"} size from Immich`;
+  return `${countText(photos)} waiting to be measured · Hearth is reading ${photos === 1 ? "its" : "their"} size from Immich`;
 }
 
 export function reasonWords(reason: FitRefusal): string {
@@ -331,7 +331,7 @@ export const UNDECIDED_PLAYS_FROM = "Which copy plays is decided when a Frame sh
  */
 export function playsFromWords(frame: FrameCopy, photo: { kind: MediaKind; prepared_from: CopyName | null }): string {
   if (photo.kind === "video") return VIDEO_PLAYS_FROM;
-  if (photo.prepared_from !== null) return `Plays from the copy Photo Wall prepared from ${COPY_CLAUSE[photo.prepared_from]}.`;
+  if (photo.prepared_from !== null) return `Plays from the copy Hearth prepared from ${COPY_CLAUSE[photo.prepared_from]}.`;
   const pixels = `${countText(frame.need_px[0])} × ${countText(frame.need_px[1])} px`;
   const need = `its Frame output, ${pixels}`;
   if (frame.preview_holds === null) return `Plays from Immich's preview if it holds ${need}, else from a larger copy.`;

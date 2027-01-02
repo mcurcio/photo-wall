@@ -1,4 +1,4 @@
-"""What a Photo Wall release contains, declared once, and the shared rootfs size bound (0009).
+"""What a Hearth release contains, declared once, and the shared rootfs size bound (0009).
 
 THE RELEASE. A schema-1 GitHub Release attaches exactly ``FILES`` and names exactly the
 service images. The packager writes this set (`scripts/package_release_artifacts.py`), the seal

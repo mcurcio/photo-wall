@@ -107,7 +107,7 @@ def test_home_says_the_source_in_doubt_what_to_do_and_its_frames(page, registry)
         connect(page, origin, "home")
         section = _room_lights(page)
         expect(section).to_contain_text(re.compile(r"Family Room Lights: Can't read since \S+ \d"))
-        expect(section).to_contain_text(f"Photo Wall can't read what its source reports. {UPDATE_GALLERIA}.")
+        expect(section).to_contain_text(f"Hearth can't read what its source reports. {UPDATE_GALLERIA}.")
         expect(section).to_contain_text("Until then, the Frames that use it draw with its last word.")
         expect(section.get_by_role("link", name="Open House › Lights", exact=True)).to_have_attribute("href", "#/lights")
         # The Frame by its name (the seed names it as its id), to its page.

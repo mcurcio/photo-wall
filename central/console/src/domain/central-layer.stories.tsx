@@ -36,7 +36,7 @@ export const JobFailing: Story = { args: { central: { state: "at_fault",
     : job)) } } };
 export const BackgroundStopped: Story = { args: atFault({ code: "background_stopped", severity: "alarm" }) };
 export const NodesUnreachable: Story = { args: atFault({ code: "nodes_unreachable", severity: "alarm" }) };
-/** A step of setting Photo Wall up, not a fault: it works. */
+/** A step of setting Hearth up, not a fault: it works. */
 export const HubNotSetUp: Story = { args: { central: { ...WORKING, faults: [{ code: "hub_not_set_up", severity: null }] } } };
 export const PlanningLeftOut: Story = { args: atFault({ code: "planning_left_out", severity: "notice", scene_id: "holidays" }) };
 export const NoInstructions: Story = { args: atFault({ code: "no_instructions", severity: "alarm", frames: KITCHEN_AND_HALL }) };

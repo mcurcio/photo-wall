@@ -89,7 +89,7 @@ export type Locate = (() => Promise<{ latitude: number; longitude: number } | nu
 
 /**
  * The browser's own location API, offered only where it exists (a secure page with
- * `navigator.geolocation`): no network service of Photo Wall's. Resolves null when the device
+ * `navigator.geolocation`): no network service of Hearth's. Resolves null when the device
  * refuses or cannot tell.
  */
 function deviceLocator(): Locate {

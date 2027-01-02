@@ -385,7 +385,7 @@ def test_a_room_with_a_lamp_nobody_matched_is_first_matched_without_it():
 
 
 # The rule the owner gave twice (docs/setup-requirements.md D2, D3): the remote is turned against a picture of
-# reference.py, whatever Photo Wall knows, and no answer changes it.
+# reference.py, whatever Hearth knows, and no answer changes it.
 
 TV_TOOLS = [tool for tool, entry in TOOLS.items() if entry.group == "tv"]
 
@@ -527,7 +527,7 @@ def test_settings_changed_from_the_checklist_ask_once_and_only_when_something_re
     assert world.asks == [Ask.SETTINGS, Ask.TV_CHANGED] and states(world)[ToolId.ROOM] == "again-tv"
 
 
-# ---- Photo Wall ----
+# ---- Hearth ----
 
 def test_the_grey_squares_find_the_displays_curve():
     world = family_room()

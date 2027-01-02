@@ -1,4 +1,4 @@
-"""The copy ladder: which of Immich's copies of a photo Photo Wall can read, how large the largest
+"""The copy ladder: which of Immich's copies of a photo Hearth can read, how large the largest
 of them is, and what copy the wall asks of it (follow-up to 5a, slice S1). Pure; the one home of
 these rules: the media worker's fetch (media/library_client.py `fetch_plan`), its measurement
 (media/worker.py `measure`), the fit rule (central/wall_plan/fit.py), the fit analysis, the
@@ -13,12 +13,12 @@ scaling and masking. it would be inefficient for Central to scale and crop every
 variation for every Frame. Dont forget that a photo can map to multiple Frames at different times".
 
 So:
-- **The ladder** (`ladder_of`, `copy_ladder`): the copies Photo Wall can read, smallest first.
+- **The ladder** (`ladder_of`, `copy_ladder`): the copies Hearth can read, smallest first.
   The thumbnail is never on it (Immich's long edge 250 is below any Frame output a wall uses).
 - **The readable size** (`readable_of`, `readable_size`): the size of the ladder's largest copy,
-  or None when that size is a copy's Photo Wall has not measured. Nothing guesses it, so a photo
+  or None when that size is a copy's Hearth has not measured. Nothing guesses it, so a photo
   whose readable size is None is not placed and its preview is measured (the Planner's
-  `MeasureRequest`). A size is never larger than a copy Photo Wall can fetch, so nothing is
+  `MeasureRequest`). A size is never larger than a copy Hearth can fetch, so nothing is
   upscaled.
 - **The wall need** (`wall_need`): the copy Central keeps of a photo, never cropped and never per
   Frame; each Player cuts and scales its Frame's window from it (player/planes.py
@@ -65,7 +65,7 @@ class FrameNeed(Model):
 
 def ladder_of(kind: Kind, edited: bool, original_type: str | None,
               full_size_copies: bool | None) -> tuple[FetchStep, ...]:
-    """The copies Photo Wall can read of one asset, smallest first (Immich v2.5.6, follow-ups
+    """The copies Hearth can read of one asset, smallest first (Immich v2.5.6, follow-ups
     2026-10-11, slices A3 and A4). Pure.
 
     - A video: ("original",).
@@ -101,9 +101,9 @@ def readable_of(kind: Kind, edited: bool, original_type: str | None,
     """The size of the largest copy on the ladder (`ladder_of`), upright: `size` (the asset's,
     upright and edited) for an original or a full-size copy Immich keeps at it (an edited photo,
     or full-size copies on); a measured full-size copy's own size; else the measured `preview`.
-    None: that size is a copy Photo Wall has not measured. With full-size copies unknown
+    None: that size is a copy Hearth has not measured. With full-size copies unknown
     (`full_size_copies` None) an unmeasured full-size copy may be the preview Immich redirects
-    to, so the preview's size answers (a lower bound: never a size Photo Wall cannot fetch).
+    to, so the preview's size answers (a lower bound: never a size Hearth cannot fetch).
     Pure."""
     last = ladder_of(kind, edited, original_type, full_size_copies)[-1]
     if last == "original":

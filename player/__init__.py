@@ -1,1 +1,1 @@
-"""Single-process Photo Wall Player modules."""
+"""Single-process Hearth Player modules."""

@@ -1,7 +1,7 @@
 <!-- page-kind: knowledge -->
 # What setting up a Frame must do
 
-The one home of what setting a Frame up must achieve: the display's own settings, what Photo Wall corrects after that, and the match to the room's light. **Read it before you change a setup step, a test picture, or how a picture is corrected, and check the change against it row by row.** The records [0041](decisions/0041-display-setup.md), [0048](decisions/0048-setup-by-eye.md) and [0066](decisions/0066-setup-as-a-toolbox.md) say how each is met today. Where a record and this page differ, this page wins, and the record has a fault to report.
+The one home of what setting a Frame up must achieve: the display's own settings, what Hearth corrects after that, and the match to the room's light. **Read it before you change a setup step, a test picture, or how a picture is corrected, and check the change against it row by row.** The records [0041](decisions/0041-display-setup.md), [0048](decisions/0048-setup-by-eye.md) and [0066](decisions/0066-setup-as-a-toolbox.md) say how each is met today. Where a record and this page differ, this page wins, and the record has a fault to report.
 
 | Part | What it holds | Whose words |
 |---|---|---|
@@ -19,10 +19,10 @@ His words are the requirements. Part 2 is how we tell they are met: a **proposed
 
 | # | The owner's words | Kind | How to check it |
 |---|---|---|---|
-| D1 | "the display should be calibrated first, before any software calibrations are applied" (2026-12-16); hardware calibration "needs to precede any software adjustments" (2027-01-01) | Must | Every display tool comes before every Photo Wall tool on the guided path (a tool opened by itself may come earlier: P7). A display setting changed later marks every match made before it. Test: the path's order, and the marks. |
+| D1 | "the display should be calibrated first, before any software calibrations are applied" (2026-12-16); hardware calibration "needs to precede any software adjustments" (2027-01-01) | Must | Every display tool comes before every Hearth tool on the guided path (a tool opened by itself may come earlier: P7). A display setting changed later marks every match made before it. Test: the path's order, and the marks. |
 | D2 | "the display hardware calibrations should run without any software adjustments. I can't tweak the brightness and black levels if the picture drawn to the screen is being manipulated by software adjustments" (2027-01-01) | Must | At every step of a display tool, the pixels the Pi puts out are the reference picture's own codes, whatever the picture settings, correction, paper, mat and lights are. One exception, which belongs to the display: the HDMI signal range, tried only in the tool that sets it. Test: on the pixels (`tests/test_frame_setup_reference.py`, `tests/native_fit_pass_harness.py`). The range is checked at the HDMI connector, since it is applied after the pixels. |
 | D3 | "The TVs menu settings cannot be set in a vacuum — they must be tuned against some reference imagery that the player draws on the screen" (2027-01-01) | Must | Every display setting the setup names is listed with the reference picture that judges it, and that picture is up while the setting is being changed. The picture looks plainly different when that setting is wrong. A setting no picture can judge says so, and why. Test: the list has no blank, and each picture tells a simulated wrong display from a right one. |
-| D4 | "a high quality display hopefully doesnt need any software calibrations" (2026-12-16) | Guidance | A display already right (power 2.2, neutral white) gets no correction *of the display*; it is still matched to the room. Row [S7](#the-picture-after-photo-walls-adjustments). |
+| D4 | "a high quality display hopefully doesnt need any software calibrations" (2026-12-16) | Guidance | A display already right (power 2.2, neutral white) gets no correction *of the display*; it is still matched to the room. Row [S7](#the-picture-after-hearths-adjustments). |
 | D5 | On full brightness: "Won't that wash out blacks and make whites brighter than paper?" (2027-01-01) | Guidance | His question is about the result: rows [H7 and H8](#the-display-by-its-own-settings). |
 
 ### References and arithmetic
@@ -37,17 +37,17 @@ His words are the requirements. Part 2 is how we tell they are met: a **proposed
 
 | # | The owner's words | Kind | How to check it |
 |---|---|---|---|
-| L1 | "a half dozen different lights (including windows) that might be in various configurations" (2026-12-16) | Must | No mix needs a match of its own. Rows [S2 and S10](#the-picture-after-photo-walls-adjustments). |
-| L2 | "Every light has a different effect on the canvas, so we can't tune to just one light" (2026-12-31) | Guidance | Each lamp alone meets row [S1](#the-picture-after-photo-walls-adjustments). |
-| L3 | "Assume that there is no light sensor at all. The calibration needs to be strong enough to configure on missing/bad data" (2026-12-17) | Must | Every step works with no sensor. Missing, late, stuck and wild reports: row [S9](#the-picture-after-photo-walls-adjustments). |
-| L4 | "I shouldn't have to think about cloud cover in order to get a basic calibration done" (2026-12-17) | Must | No step asks about weather or sky. The price is row [S10](#the-picture-after-photo-walls-adjustments). |
+| L1 | "a half dozen different lights (including windows) that might be in various configurations" (2026-12-16) | Must | No mix needs a match of its own. Rows [S2 and S10](#the-picture-after-hearths-adjustments). |
+| L2 | "Every light has a different effect on the canvas, so we can't tune to just one light" (2026-12-31) | Guidance | Each lamp alone meets row [S1](#the-picture-after-hearths-adjustments). |
+| L3 | "Assume that there is no light sensor at all. The calibration needs to be strong enough to configure on missing/bad data" (2026-12-17) | Must | Every step works with no sensor. Missing, late, stuck and wild reports: row [S9](#the-picture-after-hearths-adjustments). |
+| L4 | "I shouldn't have to think about cloud cover in order to get a basic calibration done" (2026-12-17) | Must | No step asks about weather or sky. The price is row [S10](#the-picture-after-hearths-adjustments). |
 
 ### The person
 
 | # | The owner's words | Kind | How to check it |
 |---|---|---|---|
 | P1 | "there should be a simple way for some to calibrate by eye and get 90+% of the quality goals" (2026-12-29) | Guidance | [What "90 %" is taken to mean](#what-90--is-taken-to-mean), proposed. |
-| P2 | "both simple to use and optionally powerful"; of the questions he was asked: "this is an annoying amount" (2026-12-17) | Guidance | No step asks what Photo Wall can find out. Each further tool is optional. Row [U3](#the-person-at-the-display). |
+| P2 | "both simple to use and optionally powerful"; of the questions he was asked: "this is an annoying amount" (2026-12-17) | Guidance | No step asks what Hearth can find out. Each further tool is optional. Row [U3](#the-person-at-the-display). |
 | P3 | "The "simple" calibration should still be effective. It should make a reasonable attempt to tune the display brightness/contrast first, consider the various room lights, and work out the software tunings" (2026-12-17) | Must | The guided path alone, with no further tool, meets the rows of part 2 that an eye can check. |
 | P4 | "properly guide [me] through the display calibration and software calibration, effectively" (2026-12-31) | Guidance | At each step a first-time reader can say what to look at, from where, which control, what right looks like, when to stop, and what to do if they can't. A control is named by what it does to the picture, and the maker's name for it is help: "Brightness" is the light behind the picture on one make and the black level on another. Review. |
 | P5 | "All of these calibration pages need to show some visual map in the browser of "this is what the screen should look like" and maybe a "here's what a badly calibrated display might show instead"" (2027-01-01) | Must | Every step with something to judge has a right picture, and a wrong one. A phone shows a pattern or which squares vanish, never the right brightness or color. Test: the setup file's check. |
@@ -94,7 +94,7 @@ In this order: a display that fails H1 to H3 makes every later row worthless. Ju
 | H10 | White has no tint, and no grey has one either | D65 within .010 u'v'; greys within .005 of white from 10 % signal up | a tint comes and goes along the grey steps | Meter. Eye: only a tint that *changes*; nobody can judge white alone, so the warm film setting is taken: "set, not seen" | warmth for the lamps is the room match's job, or it is done twice |
 | H11 | Colors are as strong as the photo's and no stronger | BT.709 red, green and blue within .020 u'v'; .030 | skin looks sunburnt and grass neon | Meter. Eye: can't; the standard color setting is taken: "set, not seen" | a wide-color display exaggerates ordinary photos |
 
-### The picture, after Photo Wall's adjustments
+### The picture, after Hearth's adjustments
 
 "Share" is the picture's light as a share of paper's.
 

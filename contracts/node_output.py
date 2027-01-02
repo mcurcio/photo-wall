@@ -29,7 +29,7 @@ Each power attempt is also one event on `display.record.power` (`PowerAttempt`),
 every attempt, not only the latest.
 
 Picture is not here (decision 0022, the picture split): from schema major 4 the display's own
-settings and Photo Wall's ride their own key each way per Output (contracts/node_picture.py), so a
+settings and Hearth's ride their own key each way per Output (contracts/node_picture.py), so a
 picture edit never costs power. Central records no report from an older writer (no backwards
 compatibility; owner, 2026-10-12: "Yes, accept the gap").
 

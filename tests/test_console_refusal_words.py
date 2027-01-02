@@ -42,7 +42,7 @@ TABLES = {
 # Contexts the console never receives: the drawn report is the Player's PUT, answered to its bearer.
 NOT_SHOWN = {"DrawnReportRefusal"}
 # The general sentences a code outside the contract is said with (liveAdjustment.js, the pages).
-FALLBACKS = ("Photo Wall refused the change.", "Central refused it")
+FALLBACKS = ("Hearth refused the change.", "Central refused it")
 
 
 @pytest.fixture(scope="module")

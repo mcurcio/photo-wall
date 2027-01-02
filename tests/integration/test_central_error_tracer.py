@@ -177,7 +177,7 @@ def test_the_frame_shows_centrals_card_while_its_doubt_blacks_it(registry, tmp_p
             def in_doubt():
                 spot = _spot(drawn(service))
                 return (spot is not None and spot.doubt is not None
-                        and spot.doubt.line1.startswith(f"Photo Wall can't read {NAME} · since"))
+                        and spot.doubt.line1.startswith(f"Hearth can't read {NAME} · since"))
             await until(settles(turn, in_doubt), SECONDS, "the Player's document says Central can't read the spot")
             spot = _spot(drawn(service))
             assert spot.state == Dimmer(on=False, brightness=0.0)        # drawn as stated: black

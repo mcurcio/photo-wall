@@ -6,7 +6,7 @@ Every trial runs on tests/support/trial_bus.py's linked Pi (`bound_node`): node-
 bound, both saved once by `save_position` at support.position's PORTRAIT_ON_WIDE (so each begins
 with one kept-saved entry). What the Pi is handed is the worker's real document source reading the
 Output's trial key; what it presents goes through Central's real `TrialReportJudge`.
-(1) Save appends kept-saved; (2) a turn, and an entry of another box; (3) a change made outside Photo Wall; (4) what
+(1) Save appends kept-saved; (2) a turn, and an entry of another box; (3) a change made outside Hearth; (4) what
 the exchanges hand the Node; (5) Restore; (6) Restore's refusals; (7) the page and time; (8) kept and
 sent retention apart; (9) a deleted Frame's history; (10) one transaction.
 """
@@ -117,7 +117,7 @@ def _see_display(registry, frame_id: str = "node-f0") -> UUID:
 
 def _entry(registry, *, frame_id: str = "node-f0", kind: str = "kept-saved", display: UUID | None = None,
            fit=SKEWED, turn: int | None = None) -> UUID:
-    """An entry Photo Wall wrote at another time (another box, turn or Display), as stored; `turn`
+    """An entry Hearth wrote at another time (another box, turn or Display), as stored; `turn`
     None: the Frame's turn now."""
     entry = uuid4()
     _sql(registry, "INSERT INTO position_entries(id, frame_id, number, kind, at, fit, lighting, turn, display_id, by) "
@@ -194,7 +194,7 @@ def test_a_change_made_outside_photo_wall_is_recorded_before_the_next_save(regis
 
 def test_a_new_frame_records_its_creation_so_no_change_reads_as_made_outside(registry):
     """A Frame created while the house has no fixed room light starts with no light; its creation is
-    its first kept entry, so its first kept write records no change made outside Photo Wall.
+    its first kept entry, so its first kept write records no change made outside Hearth.
     Mutation probe: create_frame without its KEPT_CREATED entry and the old fixed default back in
     `unrecorded_record` -> a kept-unrecorded entry appears."""
     from central.infra.frame_lighting_store import PgHouseLock
@@ -211,7 +211,7 @@ def test_a_new_frame_records_its_creation_so_no_change_reads_as_made_outside(reg
 def test_every_entry_says_who_appended_it(registry):
     """Migration 126 (decision 0034, S2f's erratum): an entry's `by` is who appended it. A Frame
     created and turned through the routes reads the request's principal (the bearer token:
-    'api-token'); a Save reads its operator's, the change made outside Photo Wall it finds too; what
+    'api-token'); a Save reads its operator's, the change made outside Hearth it finds too; what
     an exchange hands the Node reads 'central'. Mutation probes: drop `by` from `_append_in`'s INSERT
     -> NOT NULL refuses every append; pass "central" from `create_frame` -> the created entry fails."""
     with _client(registry) as client:

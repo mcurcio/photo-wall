@@ -165,7 +165,7 @@ export function WeekPage({ snapshot, schedules = null, hidden = false }: {
     return page(
       <ProblemCard scope="central" verdict={{ severity: "unknown", label: "Can't tell", receipt: null }}
         what="Central did not answer with the week." doing="The page tries again by itself."
-        details={<Note>{`Photo Wall's answer: ${read.error}`}</Note>} />, null);
+        details={<Note>{`Hearth's answer: ${read.error}`}</Note>} />, null);
   }
   const definitions = served?.runtime?.definitions ?? {};
   const onDefaultScene = async (next: string, label: string) => {

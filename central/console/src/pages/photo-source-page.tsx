@@ -50,10 +50,10 @@ interface Listed { ok: boolean; answer?: unknown }
 
 /** A list read as a picker's answer: its items, and a line when the list is not current. */
 function picked<T>(result: Listed): PickerAnswer<T> {
-  if (!result.ok) return { items: [], note: "Photo Wall could not read this list just now." };
+  if (!result.ok) return { items: [], note: "Hearth could not read this list just now." };
   const { status, items } = result.answer as ListAnswer<T>;
   const note = status === "ok" ? null
-    : status === "pending" ? "Not listed yet: Photo Wall lists Immich's albums, people, places and tags at each check of the connection."
+    : status === "pending" ? "Not listed yet: Hearth lists Immich's albums, people, places and tags at each check of the connection."
       : "The last listing failed; this is the list from before.";
   return { items, note };
 }
@@ -96,11 +96,11 @@ function saveWords(code: string, name: string): string {
   switch (code) {
     case "source_name_exists": return `A Source named ${name} exists. Choose another name, or edit that Source.`;
     case "invalid_source_name": return "A name starts with a letter or digit, then letters, digits, dots, dashes or underscores.";
-    case "source_limit": return "Photo Wall holds as many Sources as it can. Delete one first.";
+    case "source_limit": return "Hearth holds as many Sources as it can. Delete one first.";
     case "draft_unknown": return "This unsaved Source expired. Discard it and start again.";
     case "source_not_found": return "The Source you were changing was deleted meanwhile.";
-    case "unreachable": return "Photo Wall did not answer. Try again.";
-    default: return `Photo Wall did not save this (${code}).`;
+    case "unreachable": return "Hearth did not answer. Try again.";
+    default: return `Hearth did not save this (${code}).`;
   }
 }
 
@@ -164,7 +164,7 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
         creating.current = false;
         setProblem(result.error === "connection_unknown"
           ? "This Source's photo library was removed. Choose another."
-          : "Photo Wall could not start reading this Source. Try again.");
+          : "Hearth could not start reading this Source. Try again.");
       }
     });
   }, [query, draftRef, editing]);
@@ -182,7 +182,7 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
       sent.current = text;
       void setDraftQuery(draftRef, query).then((result: { ok: boolean }) => {
         if (result.ok) restart();
-        else setProblem("Photo Wall did not take the last change. Change it again to retry.");
+        else setProblem("Hearth did not take the last change. Change it again to retry.");
       });
     }, SEND_DELAY_MS);
     return () => clearTimeout(timer);
@@ -236,7 +236,7 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
       sent.current = JSON.stringify(query);
       const result = await setDraftQuery(draftRef, query);
       if (!result.ok) {
-        setProblem("Photo Wall did not take the last change. Try again.");
+        setProblem("Hearth did not take the last change. Try again.");
         return;
       }
     }

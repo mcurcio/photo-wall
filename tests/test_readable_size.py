@@ -1,4 +1,4 @@
-"""A photo is judged at the largest copy of it Photo Wall can read (follow-up to 5a, slice S1;
+"""A photo is judged at the largest copy of it Hearth can read (follow-up to 5a, slice S1;
 central/photo_library/rendition.py). Owner, 2026-10-09: "the image resolution should always be at
 least as large as the visible frame dimensions"; Q1: "both sides of the content need to at least
 span the visible frame". An unedited RAW photo with Immich's full-size copies off can only be

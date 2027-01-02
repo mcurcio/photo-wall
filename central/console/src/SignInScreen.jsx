@@ -121,7 +121,7 @@ export function SignInScreen({ open, notice, children }) {
   };
 
   return (
-    <dialog ref={dialogRef} className="signin" aria-label="Sign in to Photo Wall" closedby="none">
+    <dialog ref={dialogRef} className="signin" aria-label="Sign in to Hearth" closedby="none">
       {children}
       <div className="signin__center">
         <div className="signin__card">

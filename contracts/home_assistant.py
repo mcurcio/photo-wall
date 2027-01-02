@@ -58,7 +58,7 @@ HUB_SERVER_ID_MAX: Final = 64              # a NATS server's id (its INFO `serve
 HOME_ASSISTANT_ENTITIES_MAX: Final = 1024  # the bucket keeps the newest this many entities' states
 GALLERIA_BIRTH_KEY: Final = "galleria"     # the bucket's one key that is not an entity id
 
-# Everything Galleria and Photo Wall say to each other, numbered. Galleria and Central have versions of
+# Everything Galleria and Hearth say to each other, numbered. Galleria and Central have versions of
 # their own, so neither's version says whether the two fit: this number does (the rule that compares it is
 # central/infra/home_assistant/advice.py). One digest per contract, oldest first, each of what
 # scripts/galleria_contract.py `contract_digest` reads (every name, key, cap and shape, never its code). APPEND

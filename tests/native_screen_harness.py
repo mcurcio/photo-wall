@@ -99,6 +99,7 @@ APP_ENV = {"XDG_RUNTIME_DIR": str(ROOT), "WAYLAND_DISPLAY": SOCKET, "HOME": "/tm
 XR24, LINEAR = 0x34325258, 0
 RED, GREEN, BLUE, WHITE, BLACK = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255), (0, 0, 0)
 SLATE = (10, 15, 23)    # the holding slate: overlay/render.py's background, the shell's curtain alike
+SLATE_GROUND = (40, 12)     # above the slate's first line, so no word drawn there can cover it
 QUADRANTS = (RED, GREEN, BLUE, WHITE)       # top-left, top-right, bottom-left, bottom-right as it hangs
 TOLERANCE = 2
 SOAK_COMMITS, SOAK_CHUNK = 320, 40         # case 6; the harness drains the shell between chunks
@@ -630,7 +631,7 @@ def main() -> None:
 
         def slate(frame):
             width, height, _ = frame
-            assert pixel(frame, 40, 40) == SLATE, ("not_slate", pixel(frame, 40, 40), histogram(frame))
+            assert pixel(frame, *SLATE_GROUND) == SLATE, ("not_slate", pixel(frame, *SLATE_GROUND), histogram(frame))
             return frame
 
         def ground_shows(frame):

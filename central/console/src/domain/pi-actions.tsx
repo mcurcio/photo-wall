@@ -118,13 +118,13 @@ function RestartProgress({ ask, onChanged, onRetry, onClose }: PiProgressProps) 
         <ProblemCard scope="action" variant="inline" subject={ask.pi} live
           verdict={{ severity: "alarm", label: "Not restarted", receipt: null }}
           what={refused ?? failure ?? "The restart did not finish."}
-          doing="Photo Wall does not try again by itself."
+          doing="Hearth does not try again by itself."
           action={{ label: "Retry", onAction: () => onRetry(ask) }} />
       ) : state === "late" ? (
         <ProblemCard scope="action" variant="inline" subject={ask.pi} live
           verdict={{ severity: "notice", label: ASK_LATE, receipt: null }}
           what={RESTART_LATE_WHY}
-          doing="If it does, it still shows here. Photo Wall does not try again by itself."
+          doing="If it does, it still shows here. Hearth does not try again by itself."
           action={{ label: "Retry", onAction: () => onRetry(ask) }} />
       ) : undefined} />
   );

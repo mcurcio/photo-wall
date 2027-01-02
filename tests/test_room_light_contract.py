@@ -77,8 +77,8 @@ def test_the_largest_document_fits_its_cap():
 
 
 def test_a_doubt_travels_as_centrals_words_on_reported_and_measured_entries():
-    words = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-                         line2="Its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall")
+    words = CentralWords(line1="Hearth can't read Family Room Lights · since 29 Oct 18:05",
+                         line2="Its last word: off (26 Oct 15:35) · see Needs attention in Hearth")
     document = RoomLightsDocument(change=8, lights={
         "family-room": ReportedEntry(colour=KelvinColour(kelvin=2700), state=Dimmer(on=False, brightness=0.0), doubt=words),
         "daylight": MeasuredEntry(colour=KelvinColour(kelvin=5500), state=Measured(lux=0.0), doubt=words)})

@@ -133,7 +133,7 @@ def test_console_shell_serves_with_csp_and_renders(page, registry):
         # sign-in screen, and the shell is mounted behind it, hidden. If the shell fails
         # to mount (mutation probe) this fails.
         page.goto(origin + "/console")
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         expect(page.get_by_label("Operator token")).to_be_visible()
         expect(page.locator("main")).to_be_attached()
         expect(page.locator("main")).to_be_hidden()
@@ -157,7 +157,7 @@ def test_root_serves_the_console_shell_after_cutover(page, registry):
 
         # The React app mounts and renders at `/`, not just /console.
         page.goto(origin + "/")
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         expect(page.locator("main")).to_be_attached()
 
 
@@ -218,7 +218,7 @@ def test_a_deep_link_survives_sign_in_and_waits_for_the_snapshot(page, registry)
     with operator_server(registry.db, registry.clock) as origin:
         page.context.clear_cookies()
         page.goto(origin + "/console#/sources")
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         # The first read after sign-in is held: the route is already parsed, and the page
         # says "Loading…" until the snapshot arrives.
         gate = RequestGate(page, SNAPSHOT)
@@ -337,7 +337,7 @@ def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):
         read_again(page)
         expect(status).to_contain_text(re.compile(r"Not updating\. This page is from \d+ s ago\."))
         expect(page.get_by_role("button", name="Frame first", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_have_count(0)
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_have_count(0)
 
         # Central answers whole again: Try again reads at once and the line goes.
         page.unroute(SNAPSHOT)
@@ -567,7 +567,7 @@ def test_a_session_ending_mid_draft_overlays_sign_in_and_keeps_the_draft(page, r
             status=401, content_type="application/json", body='{"error": "unauthorized"}'))
         with page.expect_response(SNAPSHOT):
             page.clock.run_for(5000)
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         expect(page.get_by_role("alert")).to_contain_text("Signed out: the session expired")
         expect(page.get_by_role("banner")).to_be_hidden()
         assert page.evaluate("document.querySelector('.shell').inert") is True
@@ -617,7 +617,7 @@ def test_log_out_discards_the_draft(page, registry):
         expect(scenes_link).to_have_accessible_description("Draft")
 
         page.get_by_role("button", name="Log out", exact=True).click()
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         # Log out clears the snapshot: nothing is said to be kept.
         expect(page.get_by_text("Your unsaved work is kept")).to_have_count(0)
         submit_sign_in(page)

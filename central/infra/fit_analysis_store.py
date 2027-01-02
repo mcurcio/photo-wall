@@ -10,7 +10,7 @@ central/infra/key_content_store.py `due_sql`), but the sample judges any key the
 with (`usable_key`, due or not), so what the board shows is what the wall is cropped from.
 Read-only; each read is one statement in its own transaction. The answers carry no Immich id (R22).
 
-Follow-up S1: a photo is judged at its readable size, the largest copy of it Photo Wall can read
+Follow-up S1: a photo is judged at its readable size, the largest copy of it Hearth can read
 (central/photo_library/rendition.py `readable_of`, the one home of that rule). The reads here
 select the rule's inputs (`READABLE_FACTS`: the revision's size and edit state, its original's
 type, its connection's full-size copies setting and its measured copies) and apply it in Python;

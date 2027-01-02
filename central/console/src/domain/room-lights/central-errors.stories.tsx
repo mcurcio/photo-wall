@@ -25,7 +25,7 @@ const WHOLE = ["full-page"];
 
 /** Can't read (Central's error, with the side to update), can't tell, and a link closed. */
 export const NeedsAttention: Story = { tags: WHOLE };
-/** Tonight's case alone: Photo Wall can't read Family Room Lights; update Galleria. */
+/** Tonight's case alone: Hearth can't read Family Room Lights; update Galleria. */
 export const CantRead: Story = { args: { read: { view: { in_doubt: [FAMILY_ROOM] }, failed: false } } };
 /** Central did not answer, never read: never "nothing needs attention". */
 export const ReadFailed: Story = { args: { read: { view: null, failed: true } } };
@@ -42,7 +42,7 @@ const checks: [string, string][] = [
   [subjectWords(FAMILY_ROOM, LIGHT_NAMES), "Family Room Lights"],
   [subjectWords({ ...FAMILY_ROOM, lights: [] }, LIGHT_NAMES), "light.family_room"],
   [causeAndFix(FAMILY_ROOM),
-    "Photo Wall can't read what its source reports. Update Galleria in Home Assistant (HACS) to its newest release."],
+    "Hearth can't read what its source reports. Update Galleria in Home Assistant (HACS) to its newest release."],
 ];
 for (const [said, meant] of checks) {
   if (said !== meant) throw new Error(`central error words: ${JSON.stringify(said)} is not ${JSON.stringify(meant)}`);

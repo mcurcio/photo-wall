@@ -1,7 +1,7 @@
 import type { Verdict } from "../../patterns/health-badge";
 import type { AccessView, ProviderView, SessionView } from "../../generated/contract";
 
-/* Operator access (decision 0035), pure: how a person signs in to Photo Wall and who is signed in.
+/* Operator access (decision 0035), pure: how a person signs in to Hearth and who is signed in.
  * Every word the sign-in screen and Settings › People and access say has its home here; the
  * components only render, and the session's state machine (useSnapshot.js) only moves.
  *
@@ -27,7 +27,7 @@ export type OperatorSessionView = SessionView;
 export type OperatorProviderView = ProviderView;
 export type OperatorAccessView = AccessView;
 
-export const SIGN_IN_TITLE = "Sign in to Photo Wall";
+export const SIGN_IN_TITLE = "Sign in to Hearth";
 export const KEPT_WORDS = "Your unsaved work is kept until you sign in again.";
 export const TOKEN_LABEL = "Operator token";
 export const SIGN_IN_LABEL = "Sign in";
@@ -78,9 +78,9 @@ export function authNoticeWords(notice: AuthNotice, way: Pick<SignInMethod, "met
     case "signOutFailed":
       return "Log out failed: Central did not answer. Try again.";
     case "notAllowed":
-      return `Your account is not allowed to use Photo Wall. Ask for the owner role in ${provider}.`;
+      return `Your account is not allowed to use Hearth. Ask for the owner role in ${provider}.`;
     case "providerUnreachable":
-      return `Can't reach ${provider}. Photo Wall keeps playing. Try again.`;
+      return `Can't reach ${provider}. Hearth keeps playing. Try again.`;
     case "providerFailed":
       return "Sign-in failed. Try again.";
   }
@@ -158,7 +158,7 @@ export const SIGNED_IN_AS_LABEL = "Signed in as";
 export const ACCOUNTS_LABEL = "Accounts";
 export const LASTS_LABEL = "Sign-in lasts";
 export const NO_ACCOUNTS_WORDS =
-  "No accounts: this Photo Wall uses one shared token. Your deployment can connect an identity provider.";
+  "No accounts: Hearth uses one shared token. Your deployment can connect an identity provider.";
 /** An open address (decision 0068): who can use it, and whose setting that is. */
 export const OPEN_ADDRESS_WORDS =
   "No sign-in at this address: anyone on your network can see and change everything here. Your deployment sets which addresses are open.";
@@ -223,11 +223,11 @@ export function peopleAndAccess(
     signedInAs: signedInWords(session),
     accounts: `Set by your deployment: ${provider.name}`,
     accountsHelp: provider.issuer_host === ""
-      ? "People and their passwords are kept there, never in Photo Wall."
-      : `People and their passwords are kept at ${provider.issuer_host}, never in Photo Wall.`,
+      ? "People and their passwords are kept there, never in Hearth."
+      : `People and their passwords are kept at ${provider.issuer_host}, never in Hearth.`,
     check: providerVerdict(provider, since),
     checkNote: provider.reachable ? null
-      : `Photo Wall keeps playing and people already signed in stay signed in. Nobody new can sign in until Central reaches ${provider.name}.`,
+      : `Hearth keeps playing and people already signed in stay signed in. Nobody new can sign in until Central reaches ${provider.name}.`,
     lasts: `As ${provider.name} decides, at most ${access.session_cap_days} days`,
   };
 }

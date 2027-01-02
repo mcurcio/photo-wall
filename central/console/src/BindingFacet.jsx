@@ -148,7 +148,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
           </FactRow>
           <FactRow label={reportedAt === null ? "Display, when the Node last started" : "Display now"} tone="reported">{display}</FactRow>
           <Disclosure summary="Details">
-            <FactRow label="Player" tone="set">{player?.id ?? "Not known to Photo Wall"}</FactRow>
+            <FactRow label="Player" tone="set">{player?.id ?? "Not known to Hearth"}</FactRow>
             <FactRow label="Output" tone="set">{frame.output_id}</FactRow>
             <FactRow label="Player reports" tone="reported">{liveness?.label ?? "Player not in the inventory"}</FactRow>
             <FactLine label="Panel" fact={panelAtEnrollment(observation, snapshot?.inventory?.read_at, enrolledAt, reportedAt)} />

@@ -169,7 +169,7 @@ def test_check_now_from_scene_photos_preserves_draft_and_reports_request(page, r
             readiness.get_by_role("button", name="Check now: garden", exact=True).click()
         assert info.value.status == 202
         expect(readiness).to_contain_text(
-            "Check requested. Photos keep playing while Photo Wall reads Immich.")
+            "Check requested. Photos keep playing while Hearth reads Immich.")
         scene_continue(page, "Playback")
         scene_continue(page, "Review")
         expect(form.get_by_label("Your answers", exact=True)).to_contain_text("garden")
@@ -1224,7 +1224,7 @@ def test_a_late_answer_after_log_out_leaves_the_new_sessions_draft_alone(page, r
         gate.wait_held()
 
         page.get_by_role("button", name="Log out", exact=True).click()
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         submit_sign_in(page)
         go(page, "scenes")
         form = start_scene(page)

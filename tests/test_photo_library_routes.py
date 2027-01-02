@@ -218,7 +218,7 @@ def test_a_pool_photos_facts_say_which_frames_the_preview_holds(client, registry
 
 def test_a_pool_photos_facts_name_its_original_and_immichs_copies(client):
     """Follow-ups 2026-10-11, slice A3 case 5: the original's facts from discovery, each of
-    Immich's copies in order with the size Photo Wall measured, and the copy the current
+    Immich's copies in order with the size Hearth measured, and the copy the current
     recipe's prepared copy was made from. An id no wanted pool holds is not found, and no
     Immich id reaches the answer (R22)."""
     test_client, library = client

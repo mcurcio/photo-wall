@@ -496,7 +496,7 @@ def create_app(
                 db.close()
 
     app = FastAPI(
-        title="Photo Wall",
+        title="Hearth",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None,

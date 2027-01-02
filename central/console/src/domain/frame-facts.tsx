@@ -43,7 +43,7 @@ const showsVideos = (frame: Frame): boolean => frame.video ?? true;
 function videoRefusal(code: string | undefined): string {
   return code === "unknown_frame"
     ? "This Frame no longer exists. Reload the wall to continue."
-    : "Photo Wall did not take the change. Try again.";
+    : "Hearth did not take the change. Try again.";
 }
 
 /**
@@ -62,7 +62,7 @@ function ShowsVideos({ frame }: { frame: Frame }) {
       const result = await mutate(() => setFrameVideo(frame.id, video)) as { ok: boolean; code?: string };
       setSave(result.ok ? { state: "saved" } : { state: "error", error: videoRefusal(result.code) });
     } catch {
-      setSave({ state: "error", error: "Photo Wall's server did not answer. Try again." });
+      setSave({ state: "error", error: "Hearth's server did not answer. Try again." });
     } finally {
       setPending(null);
     }

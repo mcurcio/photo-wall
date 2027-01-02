@@ -3,12 +3,12 @@ and reads, nothing else.
 
 Writers (each in its caller's transaction, so a history write fails only with its change):
 - `write_turn_in`: the one kept turn write, called by Registry's `turn_frame`: it records a change
-  made outside Photo Wall (made for the old turn), sets the Frame's turn and appends the
+  made outside Hearth (made for the old turn), sets the Frame's turn and appends the
   KEPT_TURN_CHANGED entry, made for the new turn, together.
 - `record_created_in`: Registry's new Frame (central/registry.py `create_frame`) appends its
   KEPT_CREATED entry with the row it inserts.
 - `write_position_in`: the one kept Position write, called by Registry's Save
-  (central/registry.py `commit_calibration_trial_in`): it records a change made outside Photo Wall,
+  (central/registry.py `commit_calibration_trial_in`): it records a change made outside Hearth,
   updates the Frame's calibration and lighting, and appends the kept entry together, so no kept
   write can skip its entry.
 - `record_sent_in`: the trial owner's projection `trial_in` (central/fleet/node_calibration.py), on
@@ -16,7 +16,7 @@ Writers (each in its caller's transaction, so a history write fails only with it
   `position_history.sent_record` says so, re-checking under the lock.
 Every append takes the Frame's row lock (FOR NO KEY UPDATE; a no-op under Registry's FOR UPDATE),
 numbers the entry the Frame's newest + 1, stamps `at` with `clock_timestamp()` in the INSERT and `by`
-with the writer's actor (no default: migration 126; the change made outside Photo Wall a Save or a
+with the writer's actor (no default: migration 126; the change made outside Hearth a Save or a
 turn finds is stamped with that writer's `by` too), reads
 what it was made for (frames.turn and the Display seen on the Frame's bound port, display_store
 SEEN_DISPLAY_JOIN), and trims the Frame's kept kinds to KEPT_ENTRIES and its sent kinds to
@@ -75,7 +75,7 @@ def write_position_in(conn: Any, frame_id: str, record: PositionRecord, *, calib
     """Store `calibration` and `record`'s lighting on Frame `frame_id` and append `record` as its kept
     entry, in the caller's transaction: the one kept Position write (Save: KEPT_SAVED; the setup by eye: KEPT_SET_UP).
     First, when the stored fit and lighting differ from the Frame's newest kept entry, the change made
-    outside Photo Wall is recorded (`position_history.unrecorded_record`). Answers the
+    outside Hearth is recorded (`position_history.unrecorded_record`). Answers the
     Frame's generation after the write. ValueError("position_history_kind") for another kind;
     ValueError("position_history_values") when `record`'s fit is not
     `calibration`'s."""
@@ -103,7 +103,7 @@ def write_turn_in(conn: Any, frame_id: str, turn: int, *, now: float, by: Actor)
     """Set Frame `frame_id`'s turn (a new generation and configuration revision) and append its
     KEPT_TURN_CHANGED entry of the Frame's fit and lighting, made for the new turn, in the caller's
     transaction: the one kept turn write. First, when the stored fit and lighting differ from the
-    Frame's newest kept entry, the change made outside Photo Wall is recorded, made for the old turn
+    Frame's newest kept entry, the change made outside Hearth is recorded, made for the old turn
     (`position_history.unrecorded_record`). Answers the Frame's generation after the write."""
     stored = conn.execute("SELECT calibration, lighting FROM frames WHERE id=%s FOR NO KEY UPDATE", (frame_id,)).fetchone()
     if stored is None:

@@ -40,7 +40,7 @@ class PositionEntryKind(StrEnum):
     KEPT_PROFILE_CHANGED = "kept-profile-changed"   # the Frame's profile changed (before 107; nothing writes it now)
     KEPT_TURN_CHANGED = "kept-turn-changed"         # the Frame's turn changed; its fit and lighting are as they were
     KEPT_UNRECORDED = "kept-unrecorded"             # the stored values differed from the newest kept entry when a
-                                                    # kept write came: changed outside Photo Wall before `at`
+                                                    # kept write came: changed outside Hearth before `at`
     SENT_DRAFT = "sent-draft"                       # a trial's draft handed to the Node: not kept
     SENT_BACK = "sent-back"                         # the kept values handed back once a draft went; nothing kept
 

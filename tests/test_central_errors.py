@@ -123,9 +123,9 @@ def test_what_to_do_about_a_home_assistant_reference():
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == (
         "Update Galleria in Home Assistant (HACS) to its newest release")
     births[0] = _birth(GALLERIA_CONTRACT + 1)
-    assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Update Photo Wall (Central)"
+    assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Update Hearth (Central)"
     births[0] = _birth(GALLERIA_CONTRACT)
-    assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Photo Wall can't read this Galleria: report a bug"
+    assert advice.what_to_do(FAMILY, DoubtReason.CANT_READ) == "Hearth can't read this Galleria: report a bug"
     assert advice.what_to_do(FAMILY, DoubtReason.CANT_TELL) == "Check light.family_room in Home Assistant"
     assert advice.what_to_do(FAMILY, DoubtReason.LINK_CLOSED) == "Check Home Assistant and its Galleria integration"
 
@@ -139,8 +139,8 @@ def test_what_to_do_about_a_pi_s_meter():
     assert METER.address not in PiMeterAdvice(dict).what_to_do(METER, DoubtReason.CANT_TELL)
 
 
-WORDS = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall")
+WORDS = CentralWords(line1="Hearth can't read Family Room Lights · since 29 Oct 18:05",
+                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Hearth")
 HALL = Impeded(frame_id="hall", output_id="HDMI-A-1", grant_id="0" * 8 + "-0000-4000-8000-" + "0" * 12,
                lights=("family",), words=WORDS)
 

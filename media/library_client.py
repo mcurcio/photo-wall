@@ -54,7 +54,7 @@ def fetch_plan(asset: LibraryAsset, needs: Sequence[FrameNeed],
                known: Mapping[MeasurableCopy, CopySize], full_size_copies: bool | None
                ) -> tuple[FetchStep, ...]:
     """The copies to try, smallest first: the copy ladder (central/photo_library/rendition.py
-    `copy_ladder`, the one home of which copies Photo Wall can read), narrowed by what is known.
+    `copy_ladder`, the one home of which copies Hearth can read), narrowed by what is known.
     The fetch keeps the first that `covers` the needs and always keeps the last. Pure.
 
     - No need: the ladder's largest copy alone.
@@ -250,7 +250,7 @@ class LibraryClient(Protocol):
         ...
 
     async def thumbnail(self, upstream_id: str, revision: AssetRevision) -> bytes:
-        """The edited thumbnail, re-encoded by Photo Wall (no metadata survives); raises
+        """The edited thumbnail, re-encoded by Hearth (no metadata survives); raises
         MediaError("asset_changed") when the asset's revision moved."""
         ...
 
@@ -279,7 +279,7 @@ async def measure_readable_copy(client: LibraryClient, asset: LibraryAsset,
                                 known: Mapping[MeasurableCopy, CopySize]
                                 ) -> tuple[MeasuredCopy, ...]:
     """Follow-up S1: download and measure (from its header, with Pillow: `fetch_rendition`) the
-    copy the photo's readable size needs and Photo Wall has not measured
+    copy the photo's readable size needs and Hearth has not measured
     (central/photo_library/rendition.py `copy_to_measure`: a RAW photo's preview), in a private
     temporary folder it removes; () when none is needed. The key content measurement runs it
     first (media/worker.py `measure`), so a photo the Planner could not size is sized by its

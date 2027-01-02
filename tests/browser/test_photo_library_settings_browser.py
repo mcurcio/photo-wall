@@ -134,14 +134,14 @@ def test_a_passing_check_shows_immich_counts_its_user_and_its_notes(page, regist
         expect(row.get_by_text("41,203 photos · 2,110 videos · 212 albums · 96 people")).to_be_visible()
         expect(row.get_by_text("Anna (anna@example.com)")).to_be_visible()
         expect(row.get_by_text(
-            "Immich 3.2.0 is newer than Photo Wall has been tested with; it keeps working.")).to_be_visible()
+            "Immich 3.2.0 is newer than Hearth has been tested with; it keeps working.")).to_be_visible()
         expect(row.get_by_text(
             "RAW photos without a full-size copy in Immich play at Immich's preview size. "
             "Turn on full-size copies in Immich to show them in full.")).to_be_visible()
         with page.expect_response(lambda r: r.url.endswith("/checks") and r.request.method == "POST") as asked:
             row.get_by_role("button", name="Check now", exact=True).click()
         assert asked.value.status == 202
-        expect(row.get_by_text("Check requested. Photos keep playing while Photo Wall asks Immich.")
+        expect(row.get_by_text("Check requested. Photos keep playing while Hearth asks Immich.")
                ).to_be_visible()
 
 
@@ -154,10 +154,10 @@ PROBLEMS = {
         version=ImmichVersion(major=3, minor=0, patch=4))),
                        "Immich 3.0.4 is older than 3.1.0.", "Check again"),
     "unreachable": (lambda library, ref: _contact(library, ref, ContactRefused(problem=Unreachable())),
-                    "Photo Wall cannot reach Immich at http://immich.invalid:2283/api.", "Check again"),
+                    "Hearth cannot reach Immich at http://immich.invalid:2283/api.", "Check again"),
     "unexpected_answer": (lambda library, ref: _contact(library, ref, ContactRefused(
         problem=UnexpectedAnswer(detail="statistics_shape"))),
-                          "Immich answered in a way Photo Wall does not understand.", "Check again"),
+                          "Immich answered in a way Hearth does not understand.", "Check again"),
     "other_user": (lambda library, ref: (_contact(library, ref, _answer()),
                                          _contact(library, ref, _answer(user=BEN))),
                    "This key belongs to Ben; the connection belongs to Anna.", "Paste a key for Anna"),
@@ -282,7 +282,7 @@ def test_the_connection_the_deployment_sets_is_read_only_with_its_health_and_che
         go(page, "home")
         go(page, "photo-library")
         expect(row.get_by_text("Immich rejected the API key. Set a new API key in your deployment; "
-                               "Photo Wall uses it from its next start.")).to_be_visible()
+                               "Hearth uses it from its next start.")).to_be_visible()
         expect(row.get_by_text(re.compile(r"^Immich: Needs a look since"))).to_be_visible()
         expect(row.get_by_role("button", name="Paste a new key")).to_have_count(0)
         expect(row.get_by_role("group", name="Needs a look").get_by_role("button", name="Check again",

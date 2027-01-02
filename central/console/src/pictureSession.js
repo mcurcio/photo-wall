@@ -9,13 +9,13 @@ import {
 /*
  * The Picture tab's live session (roadmap 1c's Live model, design language §8 row B5; decision
  * 0022, the picture split, slice S2): the operator's draft of the Display's two groups, the
- * display's own settings (hardware) and Photo Wall's (software), shown on the display while
+ * display's own settings (hardware) and Hearth's (software), shown on the display while
  * the tab is open, then kept (Done) or put back (Revert). Central's rules are
  * central/displays/picture.py's and hardware.py's; this module only drives the routes
  * (pictureApi.js).
  *
  * THE DRAFT IS THE OPERATOR'S. A draft holds only what the operator changed in this visit: a value
- * per display setting (null hands it back: as the display has it), per Photo Wall setting, the
+ * per display setting (null hands it back: as the display has it), per Hearth setting, the
  * Display's light (`light.light`: its matched lux and panel black, sent together; decision 0028), the signal range
  * (`signal.range`) and the test pattern (`pattern.pattern`, null for none; display tuning). The test
  * pattern is never kept: it is no change to keep (`dirty` leaves it out), and Done and Revert take
@@ -62,19 +62,19 @@ import {
 export const EDIT_GAP_MS = 500;
 const RETRY_MS = 2000;
 
-/** Photo Wall's settings, as Central names them (central/displays/picture.py `SoftwareSetting`). */
+/** Hearth's settings, as Central names them (central/displays/picture.py `SoftwareSetting`). */
 export const SOFTWARE_SETTINGS = /** @type {const} */ (["contrast", "colour-temperature", "gamma"]);
 
 /** Central's refusals, in the operator's words; `stops`: the session waits for the operator. */
 const REFUSALS = {
   frame_unbound: "Choose which Node and HDMI port feed this Frame first (Hardware tab).",
   no_display: "The Node has not reported a display on this HDMI port yet, so its picture waits until it does.",
-  session_open: "Someone else is adjusting this display's picture. Photo Wall connects as soon as they finish.",
+  session_open: "Someone else is adjusting this display's picture. Hearth connects as soon as they finish.",
   stale_sequence: "Another window changed this display's picture at the same moment.",
-  not_offered: "This display does not offer that setting, so Photo Wall cannot set it.",
-  out_of_range: "Photo Wall refused this value.",
+  not_offered: "This display does not offer that setting, so Hearth cannot set it.",
+  out_of_range: "Hearth refused this value.",
   not_presented_yet: "The Frame has not shown the latest change yet. Wait a moment, then press Done again.",
-  unreachable: "Photo Wall's server did not answer.",
+  unreachable: "Hearth's server did not answer.",
 };
 // Begin refusals that leave the tab without a session until something changes on the Node's side.
 const UNAVAILABLE = new Set(["frame_unbound", "no_display", "unknown_frame"]);
@@ -90,14 +90,14 @@ const leftUnsaved = new Map();
 // the same Frame waits for it.
 const ending = new Map();
 
-/** The field of SoftwarePictureView each Photo Wall setting is read from. */
+/** The field of SoftwarePictureView each Hearth setting is read from. */
 const SOFTWARE_FIELDS = {
   contrast: "contrast_percent",
   "colour-temperature": "colour_temperature_kelvin",
   gamma: "gamma_tenths",
 };
 
-/** A Photo Wall setting's value as a read shows it: a percent, kelvin or tenths. */
+/** A Hearth setting's value as a read shows it: a percent, kelvin or tenths. */
 export function softwareValue(view, setting) {
   return view.software[SOFTWARE_FIELDS[setting]];
 }
@@ -158,7 +158,7 @@ function nextWrite(draft, taken) {
 }
 
 /**
- * The draft after a Restore, from the first read that follows it: every Photo Wall value, the light and
+ * The draft after a Restore, from the first read that follows it: every Hearth value, the light and
  * the signal range as the session holds them, each display setting set there or in `before` (one
  * handed back reads null), and `before`'s test pattern (never restored).
  * @param {FramePictureView} view
@@ -243,7 +243,7 @@ export function usePictureSession({ frameId, open }) {
     }
     setSessionState(next);
   }, [setTaken]);
-  const fail = useCallback((code) => setError({ words: REFUSALS[code] ?? "Photo Wall refused the change.", code }), []);
+  const fail = useCallback((code) => setError({ words: REFUSALS[code] ?? "Hearth refused the change.", code }), []);
 
   const end = useCallback((current) => {
     const sent = revertPicture(current.session_id).finally(() => {
@@ -278,7 +278,7 @@ export function usePictureSession({ frameId, open }) {
     }
   }, [frameId, fail, setDraft, setTaken]);
 
-  /** One write of the draft (a display setting, a Photo Wall one, the signal range or the test pattern). */
+  /** One write of the draft (a display setting, a Hearth one, the signal range or the test pattern). */
   const write = useCallback(async (next) => {
     const current = state.current;
     const open_ = current.session;

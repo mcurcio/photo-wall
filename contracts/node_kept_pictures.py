@@ -48,7 +48,7 @@ HOLD_STEPS_MAX: Final = 2                 # "Just for now": at most this many st
 
 @dataclass(frozen=True)
 class DisplayPicture:
-    """A display's picture: `hardware`, only codes set in Photo Wall (treat as read-only);
+    """A display's picture: `hardware`, only codes set in Hearth (treat as read-only);
     `software`, always complete; `signal_range`, the Pi's HDMI signal range for this display (no
     default: every constructor decides, and Copy keeps the target's); `light`, the Display's light
     (decision 0028); `correction`, the Display's tone curves and colour matrix (decision 0041),

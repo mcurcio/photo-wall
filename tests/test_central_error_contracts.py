@@ -32,8 +32,8 @@ from contracts.node_state import FRAMES_PER_PLAYER_MAX
 from contracts.room_light import CENTRAL_LINE_MAX, CentralWords
 
 WIDE = "\U0001F600"   # a four-byte character
-WORDS = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall")
+WORDS = CentralWords(line1="Hearth can't read Family Room Lights · since 29 Oct 18:05",
+                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Hearth")
 GRANT = "0b8f7c4e-3a1d-4c2b-9e6f-5d4c3b2a1f0e"
 IMPEDED = ImpededFrames(frames=(Impeded(frame_id="my-frame", output_id="HDMI-A-1", grant_id=GRANT,
                                         lights=("family-room",), words=WORDS),))

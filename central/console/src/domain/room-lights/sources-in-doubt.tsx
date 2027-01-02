@@ -55,7 +55,7 @@ export function SourcesInDoubt({ read, names, since, frameLink, lightsHref }: So
           what={read.view === null
             ? "Central did not answer with the room lights it is in doubt of."
             : "Central did not answer the last read: these are the room lights in doubt as last read."}
-          doing="Photo Wall keeps trying." />
+          doing="Hearth keeps trying." />
       )}
       {rows.map((row) => (
         <div key={`${row.source}:${row.address}`}>

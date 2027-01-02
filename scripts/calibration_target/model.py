@@ -227,8 +227,8 @@ class PreProperty(StrEnum):
 # like every threshold here. BLACK has none: its PLUGE test is exact (raw steps).
 MATCH_TOLERANCE: Final[Mapping[PreProperty, float]] = MappingProxyType({
     PreProperty.WHITE_LEVEL: 3.0,       # percent of paper white
-    PreProperty.WHITE_COLOUR: 200.0,    # kelvin (two of Photo Wall's colour temperature steps)
-    PreProperty.TONE: 0.1,              # gamma (one of Photo Wall's gamma steps)
+    PreProperty.WHITE_COLOUR: 200.0,    # kelvin (two of Hearth's colour temperature steps)
+    PreProperty.TONE: 0.1,              # gamma (one of Hearth's gamma steps)
 })
 
 

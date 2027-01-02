@@ -17,7 +17,7 @@ class SourceAdvice(Protocol):
     def what_to_do(self, reference: Reference, reason: DoubtReason) -> str:
         """One line in the owner's terms for `reference` in doubt for `reason`. Home Assistant:
         cant-read + update-galleria -> "Update Galleria in Home Assistant (HACS) to its newest release";
-        cant-read + update-central -> "Update Photo Wall (Central)"; cant-read + matched -> "Photo Wall
+        cant-read + update-central -> "Update Hearth (Central)"; cant-read + matched -> "Hearth
         can't read this Galleria: report a bug"; cant-tell -> "Check {entity} in Home Assistant";
         link-closed -> "Check Home Assistant and its Galleria integration". A Pi's meter: cant-read ->
         "Install the current release on Hall Node"; cant-tell -> "Check the light meter on Hall Node"."""
