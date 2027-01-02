@@ -11,7 +11,7 @@ from PIL import Image, ImageCms
 
 from media.models import MediaError
 
-# H.273 transfer characteristics of HDR stills Photo Wall does not tone-map: PQ and HLG.
+# H.273 transfer characteristics of HDR stills Hearth does not tone-map: PQ and HLG.
 HDR_TRANSFERS: Final = frozenset({16, 18})
 
 

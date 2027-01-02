@@ -251,7 +251,7 @@ _CONTENT_SHARED: Final = (
 )
 _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian/**",
                      "debian-packaging/**", "scripts/import_check.py",
-                     # Photo Wall's Weston build refuses a patch that leaves a narrow plane mask
+                     # Hearth's Weston build refuses a patch that leaves a narrow plane mask
                      "scripts/weston_patch_check.py",
                      "scripts/module_closure.py",
                      # stage 1's uplink on the device runtime, run in the build container

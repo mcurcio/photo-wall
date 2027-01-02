@@ -1,4 +1,4 @@
-"""What Photo Wall accepts of a library's photo, and the decoders that read a still: read by the
+"""What Hearth accepts of a library's photo, and the decoders that read a still: read by the
 preparation (media/prepare.py) and by the Immich client's fetch (media/immich.py), so the client needs
 no preparation tool where nothing is prepared (a Pi's own show, decision 0063)."""
 from __future__ import annotations

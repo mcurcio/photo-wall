@@ -9,7 +9,7 @@ name = "photo-wall"
 # from this field -- bumping it here changes NOTHING about what gets released,
 # and we intentionally never auto-bump/commit it (that would loop `push: main`).
 version = "0.1.0"
-description = "Self-hosted Photo Wall control plane and appliance player"
+description = "Self-hosted Hearth control plane and appliance player"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "fastapi==0.115.12", "uvicorn==0.34.2", "pydantic==2.11.4",
@@ -61,7 +61,7 @@ dev = [
     "colour-science==0.4.7",
     # nats-py's WebSocket transport, for the tests that reach a door as Home Assistant does: Central's
     # door through its origin and a Pi's read-only door (the Home Assistant system design, 2026-10-16).
-    # Home Assistant ships its own aiohttp; nothing of Photo Wall's runs it.
+    # Home Assistant ships its own aiohttp; nothing of Hearth's runs it.
     "aiohttp==3.12.15",
 ]
 
