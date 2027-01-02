@@ -137,7 +137,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
             action={{ label: "Back to as set up", busy, onAction: () => onHold({ brighter: 0, warmer: 0 }) }} />
         )}
         {ended !== null && <Note live>{ended.words}</Note>}
-        {closed !== null && <Note>{closed}</Note>}
+        {closed !== null && <Note live>{closed}</Note>}
         {first && ended === null && (
           <Note>
             By eye, with the TV&apos;s remote and a sheet of plain white paper. The first evening goes through the TV, then the

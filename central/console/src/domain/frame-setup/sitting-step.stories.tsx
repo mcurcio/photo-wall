@@ -7,7 +7,7 @@ import { SittingStep } from "./sitting-step";
 const meta = {
   title: "Domain/SittingStep",
   component: SittingStep,
-  args: { sitting: SITTING, lights: LIGHTS, busy: false, problem: null, onAnswer: () => {}, onSay: () => {}, onStop: () => {} },
+  args: { sitting: SITTING, lights: LIGHTS, busy: false, problem: null, onAnswer: () => {}, onSay: () => Promise.resolve(true), onStop: () => {} },
 } satisfies Meta<typeof SittingStep>;
 
 export default meta;

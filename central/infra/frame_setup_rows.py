@@ -37,6 +37,10 @@ SETUP_COLUMNS: Final = ("st.lease_until AS setup_lease_until, st.drawing AS setu
 NEEDS_LAMPS: Final = "(lamp_asks IS NOT NULL OR sitting->>'kind' IS NOT NULL)"
 
 
+# A sitting under way at the time given: not ended, and its lease not over.
+SITTING_LIVE: Final = "(ended IS NULL AND lease_until > %s)"
+
+
 def setup_test_pattern(row: Mapping[str, Any], now: float) -> TestPatternAsk | None:
     """The live sitting's drawing as the test picture asked for; None with none, or once it lapsed."""
     if row["setup_lease_until"] is None or row["setup_lease_until"] <= now or row["setup_drawing"] is None:
@@ -64,7 +68,7 @@ def next_setup_deadline_in(conn: Any, device_id: str, now: float) -> float | Non
     """When the next sitting or hold on the Node's Frames ends; None with none."""
     row = conn.execute(
         "SELECT least((SELECT min(st.lease_until) FROM frames f JOIN frame_setup_sittings st ON st.frame_id=f.id "
-        "WHERE f.device_id=%(device)s AND st.lease_until > %(now)s), "
+        "WHERE f.device_id=%(device)s AND st.ended IS NULL AND st.lease_until > %(now)s), "
         "(SELECT min(fh.until) FROM frames f JOIN frame_holds fh ON fh.frame_id=f.id "
         "WHERE f.device_id=%(device)s AND fh.until > %(now)s)) AS deadline",
         {"device": device_id, "now": now}).fetchone()
@@ -73,7 +77,7 @@ def next_setup_deadline_in(conn: Any, device_id: str, now: float) -> float | Non
 
 def sitting_open_in(conn: Any, *, now: float, frame_id: str | None = None, display_id: UUID | None = None) -> bool:
     """Whether a part of the setup is under way at the Frame, or on the Display."""
-    return conn.execute("SELECT 1 FROM frame_setup_sittings WHERE lease_until > %s AND (frame_id=%s OR display_id=%s)",
+    return conn.execute(f"SELECT 1 FROM frame_setup_sittings WHERE {SITTING_LIVE} AND (frame_id=%s OR display_id=%s)",  # noqa: S608
                         (now, frame_id, display_id)).fetchone() is not None
 
 
@@ -180,5 +184,5 @@ def typed_lights_in(conn: Any, frame_id: str, before: FrameLighting, after: Fram
         append_matches_in(conn, frame, display_id, (seen,), now=now, made_with=None, by=by)
 
 
-__all__ = ["NEEDS_LAMPS", "MadeWith", "SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
+__all__ = ["NEEDS_LAMPS", "MadeWith", "SETUP_COLUMNS", "SETUP_JOIN", "SITTING_LIVE", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
            "setup_plain_lux", "setup_signal_range", "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]

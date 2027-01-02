@@ -21,8 +21,8 @@ export interface SittingStepProps {
   busy: boolean;
   problem: string | null;
   onAnswer: (answer: Answer) => void;
-  /** One of the TV's settings, kept as it is said. */
-  onSay: (said: SettingSaid) => void;
+  /** One of the TV's settings, kept as it is said: whether Central has it. */
+  onSay: (said: SettingSaid) => Promise<boolean>;
   onStop: () => void;
 }
 
@@ -62,8 +62,17 @@ function SettingsList({ lines, disabled, button, onAnswer, onSay }: {
   lines: readonly ChecklistLineView[]; disabled: boolean; button: ButtonView; onAnswer: (answer: Answer) => void;
   onSay: SittingStepProps["onSay"];
 }) {
-  const [said, setSaid] = useState<Readonly<Record<string, Said>>>(
-    () => Object.fromEntries(lines.flatMap((line) => line.said === null ? [] : [[line.control, line.said]])));
+  // Central keeps what is said, from any phone; here stand only the presses it has not answered yet.
+  const [pressed, setPressed] = useState<Readonly<Record<string, Said>>>({});
+  const said: Readonly<Record<string, Said>> = {
+    ...Object.fromEntries(lines.flatMap((line) => line.said === null ? [] : [[line.control, line.said]])), ...pressed,
+  };
+  const say = async (control: string, value: Said) => {
+    setPressed((before) => ({ ...before, [control]: value }));
+    if (await onSay({ control, said: value })) {
+      setPressed((before) => before[control] === value ? Object.fromEntries(Object.entries(before).filter(([key]) => key !== control)) : before);
+    }
+  };
   return (
     <Stack>
       {lines.map((line) => (
@@ -72,11 +81,7 @@ function SettingsList({ lines, disabled, button, onAnswer, onSay }: {
             <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
             {line.no_picture !== null && <Note>{`No picture can show this. ${line.no_picture}`}</Note>}
             <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
-              disabled={disabled} onChange={(value) => {
-                if (value === "") return;
-                setSaid((before) => ({ ...before, [line.control]: value }));
-                onSay({ control: line.control, said: value });
-              }} />
+              disabled={disabled} onChange={(value) => { if (value !== "") void say(line.control, value); }} />
           </Stack>
         </FactGroup>
       ))}

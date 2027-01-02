@@ -155,6 +155,13 @@ export interface CloseLight {
   up_mm: number;
 }
 
+export interface ClosedView {
+  at: number;
+  same_display: boolean;
+  tool: ToolId;
+  why: "left" | "silent" | "display-gone";
+}
+
 export type Closeness = "close" | "rough" | "beyond";
 
 export interface ColourLineView {
@@ -458,12 +465,6 @@ export interface KeepRequest {
 export interface KelvinColour {
   kelvin: StatedKelvin;
   kind: "kelvin";
-}
-
-export interface LastEndedView {
-  at: number;
-  how: string;
-  tool: ToolId;
 }
 
 export interface LibraryCause {
@@ -1229,12 +1230,12 @@ export interface SetupToolView {
 }
 
 export interface SetupView {
+  closed?: ClosedView | null;
   display_name: string | null;
   ended?: EndedView | null;
   first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;
-  last?: LastEndedView | null;
   light_changes: "start-again" | "carry-on";
   lights: SetupLightView[];
   next: ToolId | null;

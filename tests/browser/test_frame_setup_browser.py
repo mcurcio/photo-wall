@@ -18,6 +18,7 @@ from playwright.sync_api import expect
 from test_console_phone_rules_browser import PHONE, _broken
 from test_display_identity import _sql
 from test_frame_picture_browser import FRAME, FakePi, _off_thread, _seen
+from test_registry import ADMIN
 
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import StepId, ToolId
@@ -201,7 +202,7 @@ def test_a_page_that_was_left_keeps_what_was_said_and_says_why_the_tool_closed(p
         with page.expect_response(lambda response: response.url.endswith("/setup/stop") and response.ok):
             page.get_by_role("tab", name="Hardware", exact=True).click()
         page.get_by_role("tab", name="Overview", exact=True).click()
-        expect(setup).to_contain_text(re.compile("The TV's settings closed .*, when its page was left.*what you said of each setting"))
+        expect(setup).to_contain_text(re.compile("The TV's settings closed .*, when its page was left.*What you said of each setting is kept"))
         _tool(setup, ToolId.TV_SETTINGS).click()
         expect(done.nth(0)).to_be_checked()
         expect(done.nth(1)).to_be_checked()
@@ -209,6 +210,31 @@ def test_a_page_that_was_left_keeps_what_was_said_and_says_why_the_tool_closed(p
         page.get_by_role("button", name="Stop for now", exact=True).click()
         expect(setup).to_be_visible()
         expect(setup).not_to_contain_text("when its page was left")
+
+
+def test_an_open_page_says_why_its_tool_closed_and_shows_what_another_phone_said(page, registry):
+    """Mutation probe: take `closed` out of `take` in use-frame-setup.ts -> the page says another one closed it."""
+    _seen(registry)
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        setup = _start(page, origin)
+        _tool(setup, ToolId.TV_SETTINGS).click()
+        radios = _step(page, StepId.TV_SETTINGS).get_by_role("radio")
+        expect(radios.first).to_be_enabled()
+        control = next(line.control for line in built_in().checklist)
+        said = page.request.put(f"{origin}/v1/operator/frames/{FRAME}/setup/said", data={"control": control, "said": "greyed-out"},
+                                headers={"Authorization": "Bearer " + ADMIN})
+        assert said.ok, said.text()
+        expect(radios.nth(2)).to_be_checked()
+        _rows(registry, "UPDATE frame_setup_sittings SET lease_until=lease_until-700 RETURNING 1")
+        expect(setup).to_contain_text("because its page was closed or asleep for too long. What you said of each setting is kept.")
+
+        _tool(setup, ToolId.TV_SETTINGS).click()
+        expect(radios.nth(2)).to_be_checked()
+        [seen] = _rows(registry, "SELECT display_id FROM outputs WHERE display_id IS NOT NULL")
+        _rows(registry, "UPDATE outputs SET display_id=NULL WHERE display_id IS NOT NULL RETURNING 1")
+        expect(radios).to_have_count(0)
+        _rows(registry, f"UPDATE outputs SET display_id='{seen['display_id']}' WHERE output_id='HDMI-A-1' RETURNING 1")  # noqa: S608
+        expect(setup).to_contain_text("because the TV it was for went away", timeout=15000)
 
 
 def _slow(page, path, hold):

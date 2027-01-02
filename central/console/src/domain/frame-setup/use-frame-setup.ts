@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Answer, HoldChange, SettingSaid, SetupView, ToolId } from "../../generated/contract";
 import { answerSetup, chooseLightChanges, holdPicture, openSetup, readSetup, saySetting, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
 import { usePolledRead } from "../../polledRead.js";
-import { CLOSED } from "./words";
+import { ELSEWHERE } from "./words";
 
 const IDLE_MS = 10000;
 const OPEN_MS = 1000;
@@ -24,8 +24,8 @@ export interface FrameSetupState {
   /** Follow a tool opened somewhere else, or before this page was loaded. */
   carryOn: () => void;
   answer: (answer: Answer) => void;
-  /** One of the TV's settings, kept as it is said. */
-  say: (said: SettingSaid) => void;
+  /** One of the TV's settings, kept as it is said: whether Central has it. */
+  say: (said: SettingSaid) => Promise<boolean>;
   stop: () => void;
   hold: (change: HoldChange) => void;
   onLightChange: (choice: SetupView["light_changes"]) => void;
@@ -52,7 +52,8 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   const take = useCallback((next: SetupView) => {
     const held = newest.current;
     if (held.followed !== null && next.sitting?.sitting_id !== held.followed) {
-      setEnded(next.ended ?? { words: CLOSED, next: null });
+      // Central says how: in `ended`, or in `closed`. Neither, with a display there: another page ended it.
+      setEnded(next.ended ?? (next.closed != null || next.display_name === null ? null : { words: ELSEWHERE, next: null }));
       setFollowed(null);
       held.followed = null;
     }
@@ -84,7 +85,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     const opened = follow && answer.ok ? answer.view.sitting : null;
     if (left.current && opened !== null) {          // the page was left meanwhile: nobody follows this tool
       pressing.current = false;
-      void stopSetup(frameId, { sitting_id: opened.sitting_id, left: true });
+      void stopSetup(frameId, { sitting_id: opened.sitting_id, left: !stopping.current });
       return;
     }
     const under = opened?.sitting_id ?? newest.current.followed;
@@ -115,10 +116,20 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     if (at == null) return;
     void press(() => answerSetup(frameId, { sitting_id: at.sitting_id, sequence: at.sequence, answer: given }), false);
   }, [frameId, press]);
-  // Beside the presses: the next line can be said at once, and the button hands in every line anyway.
-  const say = useCallback((said: SettingSaid) => {
-    void saySetting(frameId, said).then((kept) => { if (!kept.ok) setProblem(kept.error); });
-  }, [frameId]);
+  // Beside the presses, so the next line can be said at once; one after another, so the last one said stands.
+  const saying = useRef<Promise<unknown>>(Promise.resolve());
+  const say = useCallback((said: SettingSaid): Promise<boolean> => {
+    const sent = saying.current.then(async () => {
+      presses.current += 1;
+      const before = presses.current;
+      const kept = await saySetting(frameId, said);
+      if (!kept.ok) setProblem(kept.error);
+      else if (!pressing.current && before === presses.current) take(kept.view);
+      return kept.ok;
+    });
+    saying.current = sent;
+    return sent;
+  }, [frameId, take]);
   const stop = useCallback(() => {
     if (pressing.current) {
       stopping.current = true;
