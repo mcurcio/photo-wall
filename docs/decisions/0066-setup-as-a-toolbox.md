@@ -91,7 +91,7 @@ Each entry is checked by itself (every answer has a button, every slot can be fi
 ## What it gives up, leaves uncovered and defers
 
 - **The compiler no longer proves that a step has words;** the checks above do. A file can pass them and read badly.
-- **A newer file without a release** is the next change. Until then the file ships inside Central.
+- **A change to the file needs a release.** It ships inside Central and arrives with it.
 - **Shadows and See the difference use the photo that is showing,** not pictures chosen for the purpose: a Scene with no dark photo tells little.
 - **Sample pictures exaggerate.** A phone can't show a 1 % step; they show the shape of a fault, never its size.
 - **English only.**
@@ -105,4 +105,5 @@ Each entry is checked by itself (every answer has a button, every slot can be fi
 |---|---|
 | Steps and branches in the file too | tried in a draft: 9 of 11 tools still needed code, and each missing case wanted another rule in the file |
 | A list of which tool makes which out of date | one room match would have marked every lamp; the working out already knows |
+| Central fetching a newer file from GitHub by itself | built and refused (#231; owner, 2027-01-01): "it's pulling from GitHub source files directly. That's adding a new self-update mechanism that I don't like." |
 | A question about the exact TV model | the names by make, and "Not on my TV", do without it |
